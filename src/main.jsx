@@ -58,12 +58,13 @@ function Ask({run}){const [q,setQ]=useState(''),[log,setLog]=useState([]);
     {log.map(([a,b],i)=><p className="in" key={i}><b>{a}</b><br/>{b}</p>)}
     <input value={q} placeholder="Your question, then press Enter" onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&ask(q)}/></Card>}
 
-function Chat({run}){const [list,setList]=useState([]),[text,setText]=useState(''),box=useRef();
-  const up=useSocket(()=>'/social?matchId=demo',m=>m.type==='chat'&&setList(x=>[...x.filter(y=>y.id!==m.id),m].slice(-50)),()=>api(M+'/chat').then(d=>setList(d.messages)));
-  useEffect(()=>{box.current.scrollTop=box.current.scrollHeight},[list]);
-  const send=t=>t.trim()&&run(async()=>{await api(M+'/chat',{text:t});setText('')});
-  return <Card title="Fan Zone"><span className={up?'live':'m'}>{up?'● Online':'Reconnecting…'}</span>
-    <div ref={box} style={{height:300,overflowY:'auto'}}>{list.length?list.map(m=><p key={m.id}><Avatar name={m.name}/><b>{m.name}</b> <span className="m">{new Date(m.at).toLocaleTimeString()}</span><br/>{m.text}</p>):<p className="m">No messages yet. Start the conversation.</p>}</div>
+function Chat({run}){const [list,setList]=useState([]),[text,setText]=useState(''),[online,setOnline]=useState(false),box=useRef();
+  const load=useCallback(()=>api(M+'/chat').then(d=>{setList(d.messages||[]);setOnline(true)}).catch(()=>setOnline(false)),[]);
+  useEffect(()=>{load();const timer=setInterval(load,3000);return()=>clearInterval(timer)},[load]);
+  useEffect(()=>{if(box.current)box.current.scrollTop=box.current.scrollHeight},[list]);
+  const send=t=>t.trim()&&run(async()=>{await api(M+'/chat',{text:t});setText('');await load()});
+  return <Card title="Fan Zone"><span className={online?'live':'m'}>{online?'● Connected':'Reconnecting…'}</span>
+    <div ref={box} style={{height:300,overflowY:'auto'}}>{list.length?list.map(m=><p key={m.id}><Avatar name={m.name}/><b>{m.name}</b> <span className="m">{new Date(Number(m.at)).toLocaleTimeString()}</span><br/>{m.text}</p>):<p className="m">No messages yet. Start the conversation.</p>}</div>
     {['🔥','🏏','❤️','😭','😂','💀'].map(x=><button key={x} aria-label={'Send '+x} onClick={()=>send(x)}>{x}</button>)}
     <input value={text} maxLength={240} placeholder="Say something, then press Enter" onChange={e=>setText(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send(text)}/></Card>}
 
