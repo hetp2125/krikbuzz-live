@@ -29,3 +29,5 @@ select{font:inherit;padding:11px;border-radius:10px;background:#101722;color:inh
 .meter{height:10px;background:#2a3444;border-radius:5px}.meter i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#B6FF3B,#FFB547,#FF4D5A);transition:width .4s}
 .momentum{display:flex;height:100px}.momentum button{flex:1;min-width:0;position:relative;padding:0;border:0;background:none;border-radius:0}
 .momentum i{position:absolute;left:1px;right:1px;background:#B6FF3B}.momentum i.down{background:#FF4D5A}
+
+.actions{display:flex;flex-wrap:wrap;gap:8px}.actions button{flex:1 1 72px}.danger{border-color:var(--r);color:var(--r)}nav button{font-weight:600}table{border-collapse:collapse}tbody tr:nth-child(even){background:#ffffff08}

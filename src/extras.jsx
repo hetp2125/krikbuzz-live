@@ -52,13 +52,11 @@ export function shareCard(p,name){
 }
 export function RoomChat({api,code,token}){
   const [list,setList]=useState([]),[text,setText]=useState(''),[err,setErr]=useState('');
-  useEffect(()=>{let ws,timer,dead=false;
-    const add=m=>setList(x=>[...x.filter(y=>y.id!==m.id),...[m]].sort((a,b)=>a.id-b.id).slice(-50));
-    const connect=()=>{ws=new WebSocket(location.origin.replace('http','ws')+'/room');
-      ws.onopen=()=>ws.send(JSON.stringify({token,room:code}));
-      ws.onmessage=e=>{const m=JSON.parse(e.data);m.type==='joined'?api(`/rooms/${code}/chat`).then(d=>d.messages.forEach(add)):add(m)};
-      ws.onclose=()=>{if(!dead)timer=setTimeout(connect,1500)}};
-    setList([]);connect();return()=>{dead=true;clearTimeout(timer);ws.close()}},[code]);
+  useEffect(()=>{let active=true;
+    const load=()=>api(`/rooms/${code}/chat`).then(d=>{if(active)setList(d.messages||[]) }).catch(e=>{if(active)setErr(e.message)});
+    setList([]);load();const timer=setInterval(load,3000);
+    return()=>{active=false;clearInterval(timer)};
+  },[code]);
   const send=()=>text.trim()&&api(`/rooms/${code}/chat`,{text}).then(()=>{setText('');setErr('')}).catch(e=>setErr(e.message));
   return <><h3>Private chat</h3><div style={{maxHeight:240,overflowY:'auto',display:'flex',flexDirection:'column-reverse'}}><div>{list.map(m=><p key={m.id}><b>{m.name}</b><br/>{m.text}</p>)}</div></div>
     <input value={text} maxLength={240} placeholder="Message your room" onChange={e=>setText(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send()}/><p className="live">{err}</p></>;
