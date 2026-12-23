@@ -50,7 +50,7 @@ export default async function handler(req, res) {
     `;
     const mine = ranking.find((entry) => String(entry.uid) === String(user.id));
     const predictions = await sql`
-      SELECT game, innings, over, bucket, points
+      SELECT game, innings, "over" AS over, bucket, points
       FROM public.preds
       WHERE uid = ${String(user.id)}
       ORDER BY id DESC
