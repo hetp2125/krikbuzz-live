@@ -134,7 +134,7 @@ function LiveMatches(){
     if(results[0].status==='fulfilled')setSchedule(results[0].value);
     if(results[1].status==='fulfilled')setLiveData(results[1].value);
     const failures=results.filter(x=>x.status==='rejected');
-    setError(failures.length===2?failures[0].reason?.message||'Unable to load match data':'');
+    setError(results[0].status==='rejected'?(results[0].reason?.message||'Worldwide fixture feed unavailable'):results[1].status==='rejected'?(results[1].reason?.message||'Live score feed unavailable'):'');
     setLoading(false);
   },[]);
   useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[load]);
@@ -184,7 +184,7 @@ function LiveMatches(){
     <p className="m">Worldwide men's and women's fixtures, with dedicated Men's T20 and Women's T20 filters. Live scores and fixture dates come from the cricket data provider. Times are shown in India Standard Time (IST).</p>
     {loading&&!schedule&&<p className="m">Loading global fixtures and live scores…</p>}
     {error&&!schedule&&<p className="m">Match feed unavailable: {error}</p>}
-    {schedule?.configured&&<>
+    {<>
       <div className="actions" style={{marginBottom:12}}>
         <button className={filter==='upcoming'?'on':''} onClick={()=>{setFilter('upcoming');setSelected(null)}}>Upcoming ({upcoming.length})</button>
         <button className={filter==='live'?'on':''} onClick={()=>{setFilter('live');setSelected(null)}}>🔴 LIVE ({live.length})</button>
@@ -193,7 +193,7 @@ function LiveMatches(){
         <button className={filter==='completed'?'on':''} onClick={()=>{setFilter('completed');setSelected(null)}}>Completed ({completed.length})</button>
         <button className={filter==='all'?'on':''} onClick={()=>{setFilter('all');setSelected(null)}}>All ({matches.length})</button>
       </div>
-      <p className="m">{schedule.cached?'Saved fixture calendar':'Fixture calendar'} · {schedule.loadedRows||matches.length} fixtures loaded {schedule.stale?'· Showing last saved schedule':''}</p>
+      {schedule&&<p className="m">{schedule.cached?'Saved fixture calendar':'Fixture calendar'} · {schedule.loadedRows||matches.length} fixtures loaded {schedule.stale?'· Showing last saved schedule':''}</p>}
       {schedule.warning&&<p className="m">{schedule.warning}</p>}
       {filter==='live'&&!live.length&&<p className="m">No matches are currently marked LIVE by the provider. Check Upcoming for the next scheduled games. No artificial live scores are displayed.</p>}
       {filter==='mensT20'&&!mensT20.length&&<p className="m">No men's T20 fixtures were returned in the current provider feed.</p>}
@@ -220,9 +220,9 @@ function LiveMatches(){
           {scorecard&&!innings.length&&<p className="m">Detailed innings data was not supplied by the provider for this match.</p>}
         </div>}
       </article>)}
-      <p className="m">{schedule.coverageNote}</p>
+      <p className="m">{schedule?.coverageNote}</p>
     </>}
-    {schedule&&!schedule.configured&&<p>Configure CRICKETDATA_API_KEY in Vercel to enable real fixtures.</p>}
+    {schedule&&!schedule.configured&&<p>Configure CRICKETDATA_API_KEY in Vercel to enable real fixtures.</p>}{!schedule&&error&&<p className="m">Fixture feed error: {error}. Tabs remain available, but live fixture data could not be loaded.</p>}
     <button onClick={()=>{setLoading(true);load()}}>Refresh worldwide timetable</button>
   </Card>;
 }
