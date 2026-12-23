@@ -3,7 +3,7 @@ import { getJwtSecret, getSql } from './db.js';
 
 export async function getUser(req) {
   const header = req.headers.authorization || '';
-  const token = header.replace(/^Bearer\\s+/i, '');
+  const token = header.replace(/^Bearer\s+/i, '');
   if (!token) return null;
   try {
     const claims = jwt.verify(token, getJwtSecret());
