@@ -95,6 +95,35 @@ function Admin({run,onBall,status='LIVE'}){const [matchStatus,setMatchStatus]=us
   </Card>;
 }
 
+function LiveScoreboard(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[checkedAt,setCheckedAt]=useState(null),[loading,setLoading]=useState(true);
+  const load=useCallback(()=>api('/matches?source=live').then(d=>{setData(d);setError('');setCheckedAt(Date.now())}).catch(e=>setError(e.message)).finally(()=>setLoading(false)),[]);
+  useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[load]);
+  const matches=data?.matches||[];
+  const match=matches.find(m=>m.matchStarted&&!m.matchEnded)||matches.find(m=>m.matchStarted)||matches[0];
+  return <Card title="Live cricket scoreboard" className="hero">
+    <div className="live">● REAL CRICKET DATA</div>
+    {loading&&!data&&<p className="m">Loading live scores…</p>}
+    {error&&!data&&<p className="m">Live scores unavailable: {error}</p>}
+    {data&&!data.configured&&<p className="m">CricketData API key is not available in this deployment. Check the Preview environment variable and redeploy.</p>}
+    {data?.configured&&!match&&<><h2>No current matches</h2><p className="m">The provider is not reporting a live or upcoming match right now.</p></>}
+    {match&&<>
+      <p className="m">{[match.matchType?.toUpperCase(),match.venue,match.date].filter(Boolean).join(' · ')}</p>
+      <h2>{match.name}</h2>
+      <p className="live">{match.matchEnded?'COMPLETED':match.matchStarted?'● LIVE':'UPCOMING'}</p>
+      {match.score?.length?match.score.map((s,i)=><div key={i} className="in">
+        <b>{s.inning||('Innings '+(i+1))}</b><br/>
+        <span className="big">{s.runs}/{s.wickets}</span> <span className="m">({s.overs} overs)</span>
+      </div>):<p className="m">Score not available yet.</p>}
+      <p>{match.status}</p>
+      {matches.length>1&&<p className="m">{matches.length} current matches available. Open Live Cricket for all matches.</p>}
+    </>}
+    <p className="m">Auto-checks every 60 seconds. Provider data is refreshed at most every 15 minutes to respect API limits.</p>
+    {checkedAt&&<p className="m">Last checked: {new Date(checkedAt).toLocaleTimeString()} {data?.cached?'· provider cache':''}</p>}
+    <button onClick={()=>{setLoading(true);load()}}>Refresh score</button>
+  </Card>;
+}
+
 function LiveMatches(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
   const load=useCallback(()=>api('/matches?source=live').then(d=>{setData(d);setError('')}).catch(e=>setError(e.message)).finally(()=>setLoading(false)),[]);
@@ -136,7 +165,7 @@ function App(){
   return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
     <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
     {!up&&<p className="live">Reconnecting to the match…</p>}
-    {!S?(tab==='Account'?<div className="grid"><section><Account me={me} setMe={setMe} run={run}/></section></div>:<Card className="hero">Loading the scoreboard…</Card>):<><Stadium ball={feed.at(-1)} cheers={cheers}/><Score S={S}/><div className="card">{['🔥','👏','🥁','📣'].map(e=><button key={e} aria-label={'Cheer '+e} onClick={()=>run(()=>api(M+'/cheer',{emoji:e}))}>{e}</button>)} <span className="m">Cheer to raise the noise</span></div><Voice ball={feed.at(-1)}/><QuickCall api={api} run={run} seq={feed.at(-1)?.seq}/><nav>{tabs.map(t=><button key={t} className={t===tab?'on':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+    {!S?(tab==='Account'?<div className="grid"><section><Account me={me} setMe={setMe} run={run}/></section></div>:<Card className="hero">Loading the scoreboard…</Card>):<><LiveScoreboard/><Stadium ball={feed.at(-1)} cheers={cheers}/><div className="card">{['🔥','👏','🥁','📣'].map(e=><button key={e} aria-label={'Cheer '+e} onClick={()=>run(()=>api(M+'/cheer',{emoji:e}))}>{e}</button>)} <span className="m">Cheer to raise the noise</span></div><Voice ball={feed.at(-1)}/><QuickCall api={api} run={run} seq={feed.at(-1)?.seq}/><nav>{tabs.map(t=><button key={t} className={t===tab?'on':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
     <div className="grid"><section>
       {tab==='Overview'&&<><Momentum S={S} feed={feed} api={api}/><Overview S={S} feed={feed}/></>}
       {tab==='Live Cricket'&&<LiveMatches/>}
