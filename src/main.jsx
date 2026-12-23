@@ -70,7 +70,7 @@ function Chat({run}){const [list,setList]=useState([]),[text,setText]=useState('
 
 function Account({me,setMe,run}){const [f,setF]=useState({name:'',email:'',password:''}),[stats,setStats]=useState(null);
   useEffect(()=>{if(me)api('/me').then(d=>setStats(d.stats))},[me]);
-  const enter=k=>run(async()=>{const d=await api('/auth/'+k,f);token=d.token;store.set(token);setMe(d.user)},'Welcome to the stadium');
+  const enter=k=>run(async()=>{const d=await api('/auth/'+k,f);token=d.token;store.set(token);setMe(d.user);if(k==='login'&&d.user?.role!=='admin'&&d.adminCheck){if(!d.adminCheck.emailConfigured)setNote('Admin setup issue: ADMIN_EMAIL is missing in this deployment.');else if(!d.adminCheck.passwordConfigured)setNote('Admin setup issue: ADMIN_PASSWORD is missing in this deployment.');else if(!d.adminCheck.emailMatches)setNote('Admin email mismatch: this deployment is not using the email you entered. Check Preview environment variables and redeploy.');else setNote('Admin email matches. Password may differ in this deployment, or Preview needs a fresh redeploy. Check ADMIN_PASSWORD in Preview.');}},'Welcome to the stadium');
   if(me)return <Card title={me.name}><Avatar name={me.name}/><p>{stats?`Rank ${stats.rank}, ${stats.points} points, ${stats.accuracy??0}% accuracy`:'No points yet.'}</p>
     <p>{stats?.correct>0&&'🏅 First correct call '}{stats?.points>=50&&'🏆 50-point club'}</p><button onClick={()=>{token=null;store.set();setMe(null)}}>Log out</button></Card>;
   return <Card title="Log in or sign up">{[['name','Full name (sign up only)','text'],['email','Email','email'],['password','Password, 8+ characters','password']].map(([k,p,t])=><input key={k} type={t} placeholder={p} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/>)}
