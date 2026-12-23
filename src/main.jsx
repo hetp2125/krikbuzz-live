@@ -88,6 +88,8 @@ function App(){
   const run=async(fn,ok)=>{try{await fn();setNote(ok||'')}catch(e){setNote(e.message)}setTimeout(()=>setNote(''),3000)};
   const refresh=useCallback(()=>{if(busy.current)return;busy.current=true;api('/matches').then(d=>setS(d.matches[0])).catch(()=>{}).finally(()=>busy.current=false)},[]);
   useEffect(()=>{refresh();if(token)api('/me').then(d=>setMe(d.user)).catch(()=>{token=null;store.set()})},[]);
+  // Vercel serverless does not keep a persistent WebSocket alive, so poll durable match state.
+  useEffect(()=>{let active=true;const sync=async()=>{refresh();try{const cursor=last.current;const d=await api(M+'/balls?since='+cursor);if(!active)return;const fresh=(d.balls||[]).filter(b=>b.seq>cursor);if(fresh.length){last.current=fresh[fresh.length-1].seq;setFeed(f=>[...f,...fresh].slice(-60));}}catch{}};sync();const timer=setInterval(sync,2500);return()=>{active=false;clearInterval(timer)}},[refresh]);
   const up=useSocket(()=>'/ws?matchId=demo&since='+last.current,b=>{
     if(b.seq<=last.current)return;last.current=b.seq;setFeed(f=>[...f,b].slice(-60));refresh();
     if(b.wicket||b.runs>=4){setFlash(b);setTimeout(()=>setFlash(x=>x===b?null:x),1600)}});
