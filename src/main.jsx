@@ -76,11 +76,15 @@ function Account({me,setMe,run}){const [f,setF]=useState({name:'',email:'',passw
   return <Card title="Log in or sign up">{[['name','Full name (sign up only)','text'],['email','Email','email'],['password','Password, 8+ characters','password']].map(([k,p,t])=><input key={k} type={t} placeholder={p} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/>)}
     <button className="go" onClick={()=>enter('login')}>Log in</button> <button onClick={()=>enter('signup')}>Sign up</button></Card>}
 
-function Admin({run,onBall}){const [lastBall,setLastBall]=useState(null);
+function Admin({run,onBall}){const [lastBall,setLastBall]=useState(null),[batch,setBatch]=useState(false),[progress,setProgress]=useState(0);
+  const bowl=()=>run(async()=>{const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball)},'Ball saved successfully');
+  const bowlTwoOvers=()=>run(async()=>{setBatch(true);setProgress(0);let saved=0;try{for(let i=0;i<12;i++){const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball);saved++;setProgress(saved);} }finally{setBatch(false);} },'12 deliveries saved. Scorecard updated.');
   return <Card title="Demo match simulator">
-    <p className="m">Admin-only control. Each click generates and saves exactly one simulated delivery in Neon.</p>
-    <button className="go" onClick={()=>run(async()=>{const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball)},'Ball saved successfully')}>Bowl one ball</button>
-    {lastBall&&<p className="in"><b>Saved:</b> {lastBall.over}.{lastBall.ball} · {lastBall.wicket?'WICKET':lastBall.total+' run(s)'} · {lastBall.commentary}</p>}
+    <p className="m">Admin-only controls. Deliveries are saved in Neon, and the live scorecard updates from the saved ball records.</p>
+    <button className="go" disabled={batch} onClick={bowl}>Bowl one ball</button>
+    <button disabled={batch} onClick={bowlTwoOvers}>{batch?'Simulating…':'Bowl 12 balls (2 overs)'}</button>
+    {batch&&<p className="live">Saved {progress}/12 deliveries…</p>}
+    {lastBall&&<p className="in"><b>Latest:</b> {lastBall.over}.{lastBall.ball} · {lastBall.wicket?'WICKET':lastBall.total+' run(s)'} · {lastBall.commentary}</p>}
   </Card>;
 }
 
