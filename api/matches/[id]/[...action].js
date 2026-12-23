@@ -27,6 +27,49 @@ export default async function handler(req, res) {
     const user = await requireUser(req, res);
     if (!user) return;
 
+
+    if (action === 'control' && req.method === 'POST') {
+      const admin = await requireAdmin(req, res);
+      if (!admin) return;
+      const status = String(req.body?.status || '');
+      if (!['live','paused'].includes(status)) return res.status(400).json({error:'Invalid match status'});
+      await sql`INSERT INTO public.app_meta (key,value,updated_at)
+        VALUES ('demo_match_control', ${JSON.stringify({status,updatedAt:new Date().toISOString()})}::jsonb,NOW())
+        ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value,updated_at=NOW()`;
+      return res.status(200).json({status});
+    }
+    if (action === 'players' && req.method === 'GET') {
+      const rows = await sql`SELECT data FROM public.balls ORDER BY seq ASC LIMIT 5000`;
+      const stats = {};
+      for (const row of rows) {
+        const b = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+        if (!b?.batter || !b?.bowler) continue;
+        const bat = stats[b.batter] ||= {name:b.batter,runs:0,balls:0,fours:0,sixes:0,wickets:0,conceded:0,legal:0};
+        bat.runs += Number(b.runs||0); if (b.type !== 'wd') bat.balls++;
+        if (Number(b.runs)===4) bat.fours++; if (Number(b.runs)===6) bat.sixes++;
+        const bowl = stats[b.bowler] ||= {name:b.bowler,runs:0,balls:0,fours:0,sixes:0,wickets:0,conceded:0,legal:0};
+        bowl.conceded += Number(b.total||0); if (b.type!=='wd'&&b.type!=='nb') bowl.legal++;
+        if (b.wicket) bowl.wickets++;
+      }
+      return res.status(200).json({players:Object.values(stats).map(p=>({...p,strikeRate:p.balls?Number((p.runs*100/p.balls).toFixed(1)):0,economy:p.legal?Number((p.conceded*6/p.legal).toFixed(2)):0})).sort((a,b)=>b.runs-a.runs)});
+    }
+    if (action === 'history' && req.method === 'GET') {
+      const games = await sql`SELECT DISTINCT game FROM public.balls ORDER BY game DESC LIMIT 30`;
+      const history=[];
+      for (const item of games) {
+        const game=Number(item.game);
+        const [ar,br]=await Promise.all([
+          sql`SELECT data FROM public.balls WHERE game=${game} AND innings=1 ORDER BY seq`,
+          sql`SELECT data FROM public.balls WHERE game=${game} AND innings=2 ORDER BY seq`
+        ]);
+        if (!ar.length || !br.length) continue;
+        const total=rows=>rows.reduce((s,r)=>{const d=typeof r.data==='string'?JSON.parse(r.data):r.data;return {runs:s.runs+Number(d.total||0),wickets:s.wickets+(d.wicket?1:0),legal:s.legal+(!['wd','nb'].includes(d.type)?1:0)}},{runs:0,wickets:0,legal:0});
+        const a=total(ar),b=total(br);
+        if (a.wickets<10&&a.legal<120&&b.runs<=a.runs&&b.wickets<10&&b.legal<120) continue;
+        history.push({game,first:`${a.runs}/${a.wickets} (${Math.floor(a.legal/6)}.${a.legal%6})`,second:`${b.runs}/${b.wickets} (${Math.floor(b.legal/6)}.${b.legal%6})`,result:b.runs>a.runs?'Australia won':b.runs===a.runs?'Match tied':'India won'});
+      }
+      return res.status(200).json({history});
+    }
     if (action === 'cheer' && req.method === 'POST') {
       return res.status(200).json({ ok:true, emoji:String(req.body?.emoji||'👏').slice(0,8) });
     }
