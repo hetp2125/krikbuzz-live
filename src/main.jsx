@@ -1,0 +1,113 @@
+import {useState,useEffect,useRef,useCallback} from 'react';
+import {createRoot} from 'react-dom/client';
+import './style.css';
+import {Stadium,Voice,Momentum,QuickCall,Rooms,shareCard,Portrait,Upcoming} from './extras.jsx';
+
+const store={get:()=>{try{return localStorage.t}catch{return null}},set:v=>{try{v?localStorage.t=v:delete localStorage.t}catch{}}};
+let token=store.get();
+async function api(path,body){
+  const r=await fetch('/api'+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',...(token&&{authorization:'Bearer '+token})},body:body&&JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw Error(d.error);return d;
+}
+const M='/matches/demo';
+function useSocket(path,onMsg,onOpen){
+  const [up,setUp]=useState(false),h=useRef();h.current={path,onMsg,onOpen};
+  useEffect(()=>{let ws,timer,dead=false;
+    const connect=()=>{ws=new WebSocket(location.origin.replace('http','ws')+h.current.path());
+      ws.onopen=()=>{setUp(true);h.current.onOpen?.()};ws.onmessage=e=>h.current.onMsg(JSON.parse(e.data));
+      ws.onclose=()=>{setUp(false);if(!dead)timer=setTimeout(connect,1500)}};
+    connect();return()=>{dead=true;clearTimeout(timer);ws.close()}},[]);
+  return up;
+}
+function useLoad(path,dep){const [d,setD]=useState(null);useEffect(()=>{api(path).then(setD).catch(()=>{})},[path,dep]);return d}
+const Card=({title,children,className=''})=><div className={'card '+className}>{title&&<h3>{title}</h3>}{children}</div>;
+const Table=({head,rows,empty='Nothing here yet.'})=>rows.length?<table width="100%"><thead><tr>{head.map(x=><th key={x}>{x}</th>)}</tr></thead><tbody>{rows.map((r,i)=><tr key={i}>{r.map((c,j)=><td key={j}>{c}</td>)}</tr>)}</tbody></table>:<p className="m">{empty}</p>;
+const Avatar=({name})=><span className="av">{name[0].toUpperCase()}</span>;
+const Innings=({c})=><><Card title={`${c.team} batting`}><Table head={['Batter','R','B','SR']} rows={Object.entries(c.batters).map(([n,v])=>[n+(v.out?' (out)':' *'),v.runs,v.balls,v.balls?(v.runs*100/v.balls).toFixed(1):'-'])}/></Card>
+  <Card title="Bowling"><Table head={['Bowler','O','R','W','Econ']} rows={Object.entries(c.bowlers).map(([n,v])=>[n,Math.floor(v.balls/6)+'.'+v.balls%6,v.runs,v.wickets,v.balls?(v.runs*6/v.balls).toFixed(1):'-'])}/></Card></>;
+const Commentary=({feed,n})=><Card title="Ball by ball">{feed.length?feed.slice(-n).reverse().map(b=><p className="in" key={b.seq}><span className={'ball b'+(b.wicket?'W':b.runs)}>{b.wicket?'W':b.total}</span> <b>{b.over}.{b.ball}</b> <span className="m">{b.bowler} to {b.batter}</span><br/>{b.commentary}</p>):<p className="m">Waiting for the first ball.</p>}</Card>;
+
+function Score({S}){const c=S.score;return <section className="card hero">
+  <span className="live">● LIVE</span> <span className="m">{S.tournament}, match {S.number}, {S.venue}, innings {S.innings}</span>
+  <h2>{S.title}</h2><span className="big in" key={c.runs+'/'+c.wickets}>{c.runs}/{c.wickets}</span> {c.team}, {c.overs} overs
+  <p className="m">Run rate {c.rr}, partnership {c.partnership}{S.target&&`, target ${S.target}, need ${S.need} from ${S.left} (required ${S.rrr})`}</p>
+  <p>{[c.striker,c.non].filter(Boolean).map((n,i)=><span key={n}><Avatar name={n}/>{n} {c.batters[n].runs} ({c.batters[n].balls}){i?'':' *'} </span>)}</p>
+  <div>{[c.striker,c.non].filter(Boolean).map(n=><Portrait key={n} name={n} team={c.team}/>)} <Portrait name={S.bowler} team={S.teams[2-S.innings]}/></div><p>Bowling: {S.bowler}</p>{c.recent.map((x,i)=><span key={i} className={'ball b'+x}>{x}</span>)}<h3>{S.result}</h3></section>}
+
+function Overview({S,feed}){const res=useLoad(M+'/results',S.game),overs=Object.entries(S.score.overs_runs);return <>
+  <Card title="Runs per over"><div className="bars">{overs.map(([o,r])=><i key={o} title={`Over ${o}: ${r}`} style={{height:Math.min(100,r*4+3)+'%'}}/>)}</div></Card>
+  <Commentary feed={feed} n={4}/><Upcoming n={S.number}/>
+  <Card title="Recently completed"><Table head={['Match','Scores','Result']} rows={(res?.results||[]).map(r=>[r.number,r.summary,r.result])} empty="The first match is still being played."/></Card></>}
+
+function Predictions({S,me,run}){
+  const o=S.open,l=useLoad(M+'/leaderboard',S.score.legal)?.leaderboard||[],[n,setN]=useState(0);
+  const [mine,setMine]=useState([]);useEffect(()=>{if(me)api('/me').then(d=>setMine(d.predictions))},[me,n,S.score.legal]);
+  const picked=mine.find(p=>p.game===o.game&&p.innings===o.innings&&p.over===o.over);
+  return <><Card title="Call the over before it happens"><p>Innings {o.innings}, over {o.over}. <b className="live">Locks in about {6-S.score.legal%6} balls</b></p>
+    {['0-5','6-10','11+'].map(k=><button key={k} disabled={!!picked} className={picked?.bucket===k?'on':''} onClick={()=>run(async()=>{await api(M+'/predictions',{innings:o.innings,over:o.over,bucket:k});setN(n+1)},'Call locked in')}>{k} runs</button>)}
+    <p className="m">{me?'Exact call 10 points, next bucket 3.':'Log in to make your call.'}</p></Card>
+  <Card title="Leaderboard">{l.length>0&&<div className="podium">{[1,0,2].map(i=><div key={i}>{l[i]?<><Avatar name={l[i].name}/><br/>{l[i].name}<br/><b>{l[i].points} pts</b></>:'Open spot'}</div>)}</div>}
+    <Table head={['Rank','Fan','Points','Correct','Accuracy']} rows={l.map(r=>[r.rank,r.name,r.points,r.correct||0,r.accuracy==null?'-':r.accuracy+'%'])} empty="No entries yet. Make the first call."/></Card>
+  {me&&mine.filter(p=>p.points===10).slice(0,3).map(p=><button key={p.game+'-'+p.innings+'-'+p.over} onClick={()=>shareCard(p,me.name)}>Save card for over {p.over}</button>)}
+  {me&&<Card title="Your calls"><Table head={['Over','Call','Points']} rows={mine.map(p=>[`M${p.game} I${p.innings} O${p.over}`,p.bucket,p.points??'Pending'])}/></Card>}</>}
+
+function Ask({run}){const [q,setQ]=useState(''),[log,setLog]=useState([]);
+  const ask=text=>text.trim()&&run(async()=>{const d=await api(M+'/ask',{question:text});setLog(x=>[...x,[text,d.answer]]);setQ('')});
+  return <Card title="Your personal cricket expert"><p className="m">Ask anything happening in this match.</p>
+    {['Who is the top scorer?','How many runs has the striker scored?','What is the current run rate?','How many wickets have fallen?','How many runs are required?','What happened in the last over?','Who has taken the most wickets?'].map(x=><button key={x} onClick={()=>ask(x)}>{x}</button>)}
+    {log.map(([a,b],i)=><p className="in" key={i}><b>{a}</b><br/>{b}</p>)}
+    <input value={q} placeholder="Your question, then press Enter" onChange={e=>setQ(e.target.value)} onKeyDown={e=>e.key==='Enter'&&ask(q)}/></Card>}
+
+function Chat({run}){const [list,setList]=useState([]),[text,setText]=useState(''),box=useRef();
+  const up=useSocket(()=>'/social?matchId=demo',m=>m.type==='chat'&&setList(x=>[...x.filter(y=>y.id!==m.id),m].slice(-50)),()=>api(M+'/chat').then(d=>setList(d.messages)));
+  useEffect(()=>{box.current.scrollTop=box.current.scrollHeight},[list]);
+  const send=t=>t.trim()&&run(async()=>{await api(M+'/chat',{text:t});setText('')});
+  return <Card title="Fan Zone"><span className={up?'live':'m'}>{up?'● Online':'Reconnecting…'}</span>
+    <div ref={box} style={{height:300,overflowY:'auto'}}>{list.length?list.map(m=><p key={m.id}><Avatar name={m.name}/><b>{m.name}</b> <span className="m">{new Date(m.at).toLocaleTimeString()}</span><br/>{m.text}</p>):<p className="m">No messages yet. Start the conversation.</p>}</div>
+    {['🔥','🏏','❤️','😭','😂','💀'].map(x=><button key={x} aria-label={'Send '+x} onClick={()=>send(x)}>{x}</button>)}
+    <input value={text} maxLength={240} placeholder="Say something, then press Enter" onChange={e=>setText(e.target.value)} onKeyDown={e=>e.key==='Enter'&&send(text)}/></Card>}
+
+function Account({me,setMe,run}){const [f,setF]=useState({name:'',email:'',password:''}),[stats,setStats]=useState(null);
+  useEffect(()=>{if(me)api('/me').then(d=>setStats(d.stats))},[me]);
+  const enter=k=>run(async()=>{const d=await api('/auth/'+k,f);token=d.token;store.set(token);setMe(d.user)},'Welcome to the stadium');
+  if(me)return <Card title={me.name}><Avatar name={me.name}/><p>{stats?`Rank ${stats.rank}, ${stats.points} points, ${stats.accuracy??0}% accuracy`:'No points yet.'}</p>
+    <p>{stats?.correct>0&&'🏅 First correct call '}{stats?.points>=50&&'🏆 50-point club'}</p><button onClick={()=>{token=null;store.set();setMe(null)}}>Log out</button></Card>;
+  return <Card title="Log in or sign up">{[['name','Full name (sign up only)','text'],['email','Email','email'],['password','Password, 8+ characters','password']].map(([k,p,t])=><input key={k} type={t} placeholder={p} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/>)}
+    <button className="go" onClick={()=>enter('login')}>Log in</button> <button onClick={()=>enter('signup')}>Sign up</button></Card>}
+
+function Admin({run}){const [d,setD]=useState(null);const load=()=>api('/admin/status',{}).then(setD);
+  useEffect(()=>{load();const i=setInterval(load,4000);return()=>clearInterval(i)},[]);
+  if(!d)return <Card>Loading…</Card>;
+  return <><Card title="Simulator"><p>{d.running?'Running':'Stopped'}, sockets {d.sockets}, predictions {d.predictions}, AI {d.ai?'on':'off'}, uptime {d.uptime}s</p>
+    {[['Start','/admin/start'],['Stop','/admin/stop'],['Bowl one ball',M+'/simulate']].map(([t,u])=><button key={t} onClick={()=>run(async()=>{await api(u,{});await load()})}>{t}</button>)}</Card>
+    <Card title="Users"><Table head={['Name','Email','Role']} rows={d.users.map(u=>[u.name,u.email,u.role])}/></Card>
+    <Card title="Blocked messages"><Table head={['Fan','Message']} rows={d.blocked.map(b=>[b.name,b.text])}/></Card></>}
+
+function App(){
+  const [S,setS]=useState(null),[feed,setFeed]=useState([]),[tab,setTab]=useState('Overview'),[me,setMe]=useState(null),[note,setNote]=useState(''),[flash,setFlash]=useState(null),[cheers,setCheers]=useState([]),last=useRef(0),busy=useRef(false);
+  const run=async(fn,ok)=>{try{await fn();setNote(ok||'')}catch(e){setNote(e.message)}setTimeout(()=>setNote(''),3000)};
+  const refresh=useCallback(()=>{if(busy.current)return;busy.current=true;api('/matches').then(d=>setS(d.matches[0])).catch(()=>{}).finally(()=>busy.current=false)},[]);
+  useEffect(()=>{refresh();if(token)api('/me').then(d=>setMe(d.user)).catch(()=>{token=null;store.set()})},[]);
+  const up=useSocket(()=>'/ws?matchId=demo&since='+last.current,b=>{
+    if(b.seq<=last.current)return;last.current=b.seq;setFeed(f=>[...f,b].slice(-60));refresh();
+    if(b.wicket||b.runs>=4){setFlash(b);setTimeout(()=>setFlash(x=>x===b?null:x),1600)}});
+  useSocket(()=>'/social?matchId=demo',m=>m.type==='cheer'?(setCheers(c=>[...c,m.id]),setTimeout(()=>setCheers(c=>c.filter(i=>i!==m.id)),8000)):m.type==='commentary'&&setFeed(f=>f.map(b=>b.seq===m.ballSeq?{...b,commentary:m.commentary}:b)));
+  const tabs=['Overview','Scorecard','Commentary','Predictions','Ask the Match','Friends',...(me?.role==='admin'?['Admin']:[])];
+  return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
+    <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
+    {!up&&<p className="live">Reconnecting to the match…</p>}
+    {!S?<Card className="hero">Loading the scoreboard…</Card>:<><Stadium ball={feed.at(-1)} cheers={cheers}/><Score S={S}/><div className="card">{['🔥','👏','🥁','📣'].map(e=><button key={e} aria-label={'Cheer '+e} onClick={()=>run(()=>api(M+'/cheer',{emoji:e}))}>{e}</button>)} <span className="m">Cheer to raise the noise</span></div><Voice ball={feed.at(-1)}/><QuickCall api={api} run={run} seq={feed.at(-1)?.seq}/><nav>{tabs.map(t=><button key={t} className={t===tab?'on':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+    <div className="grid"><section>
+      {tab==='Overview'&&<><Momentum S={S} feed={feed} api={api}/><Overview S={S} feed={feed}/></>}
+      {tab==='Friends'&&<Rooms api={api} run={run} me={me} token={token}/>}
+      {tab==='Scorecard'&&<>{S.first&&<Innings c={S.first}/>}<Innings c={S.score}/></>}
+      {tab==='Commentary'&&<Commentary feed={feed} n={60}/>}
+      {tab==='Predictions'&&<Predictions S={S} me={me} run={run}/>}
+      {tab==='Ask the Match'&&<Ask run={run}/>}
+      {tab==='Account'&&<Account me={me} setMe={setMe} run={run}/>}
+      {tab==='Admin'&&me?.role==='admin'&&<Admin run={run}/>}
+    </section><aside><Chat run={run}/></aside></div></>}</main>
+    {flash&&<div key={flash.seq} className={'flash '+(flash.wicket?'W':'n'+flash.runs)}>{flash.wicket?'WICKET!':flash.runs===6?'SIX!':'FOUR!'}</div>}
+    <div id="toast" role="status">{note}</div></>;
+}
+createRoot(document.getElementById('root')).render(<App/>);

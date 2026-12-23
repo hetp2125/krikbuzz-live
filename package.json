@@ -1,0 +1,24 @@
+{
+ "name": "krikbuzz-live",
+ "version": "1.0.0",
+ "private": true,
+ "scripts": {
+  "start": "node server.js",
+  "test": "node --test test.js",
+  "build": "vite build"
+ },
+ "engines": {
+  "node": ">=22.13"
+ },
+ "dependencies": {
+  "bcryptjs": "^2.4.3",
+  "express": "^4.21.2",
+  "jsonwebtoken": "^9.0.2",
+  "ws": "^8.18.0"
+ },
+ "devDependencies": {
+  "vite": "^6.0.0",
+  "react": "^18.3.1",
+  "react-dom": "^18.3.1"
+ }
+}
