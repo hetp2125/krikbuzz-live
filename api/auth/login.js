@@ -56,7 +56,12 @@ export default async function handler(req, res) {
 
     const user = publicUser(userRow);
     const token = jwt.sign({ id: user.id }, getJwtSecret(), { expiresIn: '7d' });
-    return res.status(200).json({ token, user });
+    const adminCheck = user.role === 'admin' ? undefined : {
+      emailConfigured: Boolean(adminEmail),
+      passwordConfigured: Boolean(adminPassword),
+      emailMatches: Boolean(adminEmail && email === adminEmail)
+    };
+    return res.status(200).json({ token, user, ...(adminCheck ? { adminCheck } : {}) });
   } catch (error) {
     return sendError(res, error);
   }
