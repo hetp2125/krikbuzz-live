@@ -75,25 +75,21 @@ function Account({me,setMe,run}){const [f,setF]=useState({name:'',email:'',passw
   return <Card title="Log in or sign up">{[['name','Full name (sign up only)','text'],['email','Email','email'],['password','Password, 8+ characters','password']].map(([k,p,t])=><input key={k} type={t} placeholder={p} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/>)}
     <button className="go" onClick={()=>enter('login')}>Log in</button> <button onClick={()=>enter('signup')}>Sign up</button></Card>}
 
-function Admin({run}){const [d,setD]=useState(null);const load=()=>api('/admin/status',{}).then(setD);
-  useEffect(()=>{load();const i=setInterval(load,4000);return()=>clearInterval(i)},[]);
-  if(!d)return <Card>Loading…</Card>;
-  return <><Card title="Simulator"><p>{d.running?'Running':'Stopped'}, sockets {d.sockets}, predictions {d.predictions}, AI {d.ai?'on':'off'}, uptime {d.uptime}s</p>
-    {[['Start','/admin/start'],['Stop','/admin/stop'],['Bowl one ball',M+'/simulate']].map(([t,u])=><button key={t} onClick={()=>run(async()=>{await api(u,{});await load()})}>{t}</button>)}</Card>
-    <Card title="Users"><Table head={['Name','Email','Role']} rows={d.users.map(u=>[u.name,u.email,u.role])}/></Card>
-    <Card title="Blocked messages"><Table head={['Fan','Message']} rows={d.blocked.map(b=>[b.name,b.text])}/></Card></>}
+function Admin({run,onBall}){const [lastBall,setLastBall]=useState(null);
+  return <Card title="Demo match simulator">
+    <p className="m">Admin-only control. Each click generates and saves exactly one simulated delivery in Neon.</p>
+    <button className="go" onClick={()=>run(async()=>{const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball)},'Ball saved successfully')}>Bowl one ball</button>
+    {lastBall&&<p className="in"><b>Saved:</b> {lastBall.over}.{lastBall.ball} · {lastBall.wicket?'WICKET':lastBall.total+' run(s)'} · {lastBall.commentary}</p>}
+  </Card>;
+}
 
 function App(){
-  const [S,setS]=useState(null),[feed,setFeed]=useState([]),[tab,setTab]=useState('Overview'),[me,setMe]=useState(null),[note,setNote]=useState(''),[flash,setFlash]=useState(null),[cheers,setCheers]=useState([]),last=useRef(0),busy=useRef(false);
+  const [S,setS]=useState(null),[feed,setFeed]=useState([]),[tab,setTab]=useState('Overview'),[me,setMe]=useState(null),[note,setNote]=useState(''),[flash,setFlash]=useState(null),[cheers,setCheers]=useState([]),[up,setUp]=useState(false),last=useRef(0),busy=useRef(false);
   const run=async(fn,ok)=>{try{await fn();setNote(ok||'')}catch(e){setNote(e.message)}setTimeout(()=>setNote(''),3000)};
   const refresh=useCallback(()=>{if(busy.current)return;busy.current=true;api('/matches').then(d=>setS(d.matches[0])).catch(()=>{}).finally(()=>busy.current=false)},[]);
   useEffect(()=>{refresh();if(token)api('/me').then(d=>setMe(d.user)).catch(()=>{token=null;store.set()})},[]);
-  // Vercel serverless does not keep a persistent WebSocket alive, so poll durable match state.
-  useEffect(()=>{let active=true;const sync=async()=>{refresh();try{const cursor=last.current;const d=await api(M+'/balls?since='+cursor);if(!active)return;const fresh=(d.balls||[]).filter(b=>b.seq>cursor);if(fresh.length){last.current=fresh[fresh.length-1].seq;setFeed(f=>[...f,...fresh].slice(-60));}}catch{}};sync();const timer=setInterval(sync,2500);return()=>{active=false;clearInterval(timer)}},[refresh]);
-  const up=useSocket(()=>'/ws?matchId=demo&since='+last.current,b=>{
-    if(b.seq<=last.current)return;last.current=b.seq;setFeed(f=>[...f,b].slice(-60));refresh();
-    if(b.wicket||b.runs>=4){setFlash(b);setTimeout(()=>setFlash(x=>x===b?null:x),1600)}});
-  useSocket(()=>'/social?matchId=demo',m=>m.type==='cheer'?(setCheers(c=>[...c,m.id]),setTimeout(()=>setCheers(c=>c.filter(i=>i!==m.id)),8000)):m.type==='commentary'&&setFeed(f=>f.map(b=>b.seq===m.ballSeq?{...b,commentary:m.commentary}:b)));
+  // Vercel serverless uses database polling instead of persistent WebSockets for match updates.
+  useEffect(()=>{let active=true;const sync=async()=>{try{refresh();const cursor=last.current;const d=await api(M+'/balls?since='+cursor);if(!active)return;setUp(true);const fresh=(d.balls||[]).filter(b=>b.seq>cursor);if(fresh.length){last.current=fresh[fresh.length-1].seq;setFeed(f=>[...f,...fresh].slice(-60));const latest=fresh[fresh.length-1];if(latest.wicket||latest.runs>=4){setFlash(latest);setTimeout(()=>setFlash(x=>x===latest?null:x),1600);}}}catch{if(active)setUp(false)}};sync();const timer=setInterval(sync,2500);return()=>{active=false;clearInterval(timer)}},[refresh]);
   const tabs=['Overview','Scorecard','Commentary','Predictions','Ask the Match','Friends',...(me?.role==='admin'?['Admin']:[])];
   return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
     <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
@@ -107,7 +103,7 @@ function App(){
       {tab==='Predictions'&&<Predictions S={S} me={me} run={run}/>}
       {tab==='Ask the Match'&&<Ask run={run}/>}
       {tab==='Account'&&<Account me={me} setMe={setMe} run={run}/>}
-      {tab==='Admin'&&me?.role==='admin'&&<Admin run={run}/>}
+      {tab==='Admin'&&me?.role==='admin'&&<Admin run={run} onBall={b=>{last.current=Math.max(last.current,b.seq||0);setFeed(f=>[...f,b].slice(-60));refresh()}}/>}
     </section><aside><Chat run={run}/></aside></div></>}</main>
     {flash&&<div key={flash.seq} className={'flash '+(flash.wicket?'W':'n'+flash.runs)}>{flash.wicket?'WICKET!':flash.runs===6?'SIX!':'FOUR!'}</div>}
     <div id="toast" role="status">{note}</div></>;
