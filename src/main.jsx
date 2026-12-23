@@ -77,14 +77,18 @@ function Account({me,setMe,run}){const [f,setF]=useState({name:'',email:'',passw
     <button className="go" onClick={()=>enter('login')}>Log in</button> <button onClick={()=>enter('signup')}>Sign up</button></Card>}
 
 function Admin({run,onBall}){const [lastBall,setLastBall]=useState(null),[batch,setBatch]=useState(false),[progress,setProgress]=useState(0);
-  const bowl=()=>run(async()=>{const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball)},'Ball saved successfully');
+  const bowl=(outcome)=>run(async()=>{const d=await api(M+'/simulate',outcome?{outcome}:{});setLastBall(d.ball);onBall?.(d.ball)},'Delivery saved. Scorecard updated.');
   const bowlTwoOvers=()=>run(async()=>{setBatch(true);setProgress(0);let saved=0;try{for(let i=0;i<12;i++){const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball);saved++;setProgress(saved);} }finally{setBatch(false);} },'12 deliveries saved. Scorecard updated.');
+  const controls=[['0','dot'],['1','1'],['2','2'],['3','3'],['4','4'],['6','6'],['Wide','wide'],['No Ball','no-ball'],['Wicket','wicket']];
   return <Card title="Demo match simulator">
-    <p className="m">Admin-only controls. Deliveries are saved in Neon, and the live scorecard updates from the saved ball records.</p>
-    <button className="go" disabled={batch} onClick={bowl}>Bowl one ball</button>
-    <button disabled={batch} onClick={bowlTwoOvers}>{batch?'Simulating…':'Bowl 12 balls (2 overs)'}</button>
+    <p className="m">Admin-only controls. Every delivery is saved in Neon and reflected in the live scorecard.</p>
+    <h4>Manual delivery</h4>
+    <div className="actions">{controls.map(([label,value])=><button key={value} disabled={batch} className={value==='wicket'?'danger':''} onClick={()=>bowl(value)}>{label}</button>)}</div>
+    <h4>Automatic simulation</h4>
+    <button className="go" disabled={batch} onClick={()=>bowl()}>Bowl one random ball</button>
+    <button disabled={batch} onClick={bowlTwoOvers}>{batch?'Simulating…':'Bowl 12 random balls (2 overs)'}</button>
     {batch&&<p className="live">Saved {progress}/12 deliveries…</p>}
-    {lastBall&&<p className="in"><b>Latest:</b> {lastBall.over}.{lastBall.ball} · {lastBall.wicket?'WICKET':lastBall.total+' run(s)'} · {lastBall.commentary}</p>}
+    {lastBall&&<p className="in"><b>Latest:</b> {lastBall.over}.{lastBall.ball} · {lastBall.wicket?'WICKET':lastBall.type==='wd'?'WIDE':lastBall.type==='nb'?'NO BALL':lastBall.total+' run(s)'} · {lastBall.commentary}</p>}
   </Card>;
 }
 
