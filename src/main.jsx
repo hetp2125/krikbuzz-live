@@ -100,7 +100,7 @@ function LiveScoreboard(){
   const load=useCallback(()=>api('/matches?source=live').then(d=>{setData(d);setError('');setCheckedAt(Date.now())}).catch(e=>setError(e.message)).finally(()=>setLoading(false)),[]);
   useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[load]);
   const matches=data?.matches||[];
-  const match=matches.find(m=>m.matchStarted&&!m.matchEnded)||matches.find(m=>m.matchStarted)||matches[0];
+  const match=matches.find(m=>m.matchStarted&&!m.matchEnded)||matches.find(m=>!m.matchEnded)||matches[0];
   return <Card title="Live cricket scoreboard" className="hero">
     <div className="live">● REAL CRICKET DATA</div>
     {loading&&!data&&<p className="m">Loading live scores…</p>}
