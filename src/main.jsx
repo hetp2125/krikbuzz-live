@@ -127,13 +127,14 @@ function LiveScoreboard(){
 
 function LiveMatches(){
   const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
-  const [filter,setFilter]=useState('live'),[selected,setSelected]=useState(null),[scorecard,setScorecard]=useState(null),[scoreError,setScoreError]=useState(''),[scoreLoading,setScoreLoading]=useState(false);
+  const [filter,setFilter]=useState('live'),[selected,setSelected]=useState(null),[scorecard,setScorecard]=useState(null),[scoreError,setScoreError]=useState(''),[scoreLoading,setScoreLoading]=useState(false),[recent,setRecent]=useState(null),[recentError,setRecentError]=useState('');
   const load=useCallback(()=>api('/matches?source=live').then(d=>{setData(d);setError('')}).catch(e=>setError(e.message)).finally(()=>setLoading(false)),[]);
   useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[load]);
   const matches=data?.matches||[];
   const live=matches.filter(m=>m.matchStarted&&!m.matchEnded);
   const upcoming=matches.filter(m=>!m.matchStarted&&!m.matchEnded);
   const completed=matches.filter(m=>m.matchEnded);
+  const loadRecent=async()=>{if(recent)return;try{const d=await api('/matches?source=recent');setRecent(d.matches||[]);setRecentError('');}catch(e){setRecentError(e.message);}};
   const visible=filter==='live'?live:filter==='upcoming'?upcoming:filter==='completed'?completed:matches;
   const openScorecard=async match=>{
     setSelected(match);setScorecard(null);setScoreError('');setScoreLoading(true);
@@ -152,7 +153,7 @@ function LiveMatches(){
         <button className={filter==='live'?'on':''} onClick={()=>{setFilter('live');setSelected(null)}}>🔴 LIVE NOW ({live.length})</button>
         <button className={filter==='all'?'on':''} onClick={()=>{setFilter('all');setSelected(null)}}>All ({matches.length})</button>
         <button className={filter==='upcoming'?'on':''} onClick={()=>{setFilter('upcoming');setSelected(null)}}>Upcoming ({upcoming.length})</button>
-        <button className={filter==='completed'?'on':''} onClick={()=>{setFilter('completed');setSelected(null)}}>Completed ({completed.length})</button>
+        <button className={filter==='completed'?'on':''} onClick={()=>{setFilter('completed');setSelected(null);loadRecent()}}>Completed results</button>
       </div>
       <p className="m">{data.cached?'Cached global feed':'Fresh global feed'}{data.stale?' · Last saved data':''}</p>
       {data.warning&&<p className="m">{data.warning}</p>}
@@ -176,6 +177,7 @@ function LiveMatches(){
           {scorecard&&!innings.length&&<p className="m">Detailed innings data was not supplied by the provider for this match.</p>}
         </div>}
       </article>)}
+      {filter==='completed'&&<><h3>Recent completed matches</h3>{recentError&&<p className="m">{recentError}</p>}{!recent&&!recentError&&<p className="m">Loading recent results…</p>}{(recent||[]).filter(m=>m.matchEnded).map(m=><article className="card" key={'recent-'+m.id}><div className="m">COMPLETED · {m.matchType?.toUpperCase()} · {m.date}</div><h3>{m.name}</h3>{m.score?.map((s,i)=><p key={i}><b>{s.inning||('Innings '+(i+1))}</b><br/><span style={{fontSize:30,fontWeight:700}}>{s.runs}/{s.wickets}</span> <span className="m">({s.overs} ov)</span></p>)}<p>{m.status}</p></article>)}</>}
       {data.usage&&<p className="m">Provider API usage today: {data.usage.hitsToday??'—'} / {data.usage.hitsLimit??'—'} requests</p>}
     </>}
     <button onClick={()=>{setLoading(true);load()}}>Refresh worldwide matches</button>
