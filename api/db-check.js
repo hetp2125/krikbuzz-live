@@ -23,20 +23,29 @@ export default async function handler(req, res) {
 
   try {
     const sql = neon(connectionString);
-    const rows = await sql`SELECT table_name
+    const [identity] = await sql`
+      SELECT current_database() AS database_name,
+             current_schema() AS current_schema,
+             current_user AS database_user
+    `;
+    const rows = await sql`
+      SELECT table_schema, table_name
       FROM information_schema.tables
-      WHERE table_schema = 'public'
-        AND table_name IN ('users', 'balls', 'preds', 'chat', 'calls', 'rooms', 'rchat', 'app_meta')
-      ORDER BY table_name`;
+      WHERE table_schema NOT IN ('pg_catalog', 'information_schema')
+        AND table_type = 'BASE TABLE'
+      ORDER BY table_schema, table_name
+    `;
 
-    const tables = rows.map((row) => row.table_name);
-    const requiredTables = ['users', 'balls', 'preds', 'chat', 'calls', 'rooms', 'rchat', 'app_meta'];
-    const missingTables = requiredTables.filter((table) => !tables.includes(table));
+    const tables = rows.map((row) => `${row.table_schema}.${row.table_name}`);
+    const required = ['users', 'balls', 'preds', 'chat', 'calls', 'rooms', 'rchat', 'app_meta'];
+    const publicTables = new Set(rows.filter((row) => row.table_schema === 'public').map((row) => row.table_name));
+    const missingTables = required.filter((table) => !publicTables.has(table));
 
     return res.status(missingTables.length === 0 ? 200 : 503).json({
       ok: missingTables.length === 0,
       service: 'neon-postgres',
-      database: 'connected',
+      database: identity.database_name,
+      currentSchema: identity.current_schema,
       tables,
       missingTables,
       checkedAt: new Date().toISOString()
