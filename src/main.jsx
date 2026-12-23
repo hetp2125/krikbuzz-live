@@ -76,12 +76,15 @@ function Account({me,setMe,run}){const [f,setF]=useState({name:'',email:'',passw
   return <Card title="Log in or sign up">{[['name','Full name (sign up only)','text'],['email','Email','email'],['password','Password, 8+ characters','password']].map(([k,p,t])=><input key={k} type={t} placeholder={p} value={f[k]} onChange={e=>setF({...f,[k]:e.target.value})}/>)}
     <button className="go" onClick={()=>enter('login')}>Log in</button> <button onClick={()=>enter('signup')}>Sign up</button></Card>}
 
-function Admin({run,onBall}){const [lastBall,setLastBall]=useState(null),[batch,setBatch]=useState(false),[progress,setProgress]=useState(0);
+function Admin({run,onBall,status='LIVE'}){const [matchStatus,setMatchStatus]=useState(status);const control=next=>run(async()=>{const d=await api(M+'/control',{status:next});setMatchStatus(d.status.toUpperCase())},next==='paused'?'Match paused':'Match resumed');const [lastBall,setLastBall]=useState(null),[batch,setBatch]=useState(false),[progress,setProgress]=useState(0);
   const bowl=(outcome)=>run(async()=>{const d=await api(M+'/simulate',outcome?{outcome}:{});setLastBall(d.ball);onBall?.(d.ball)},'Delivery saved. Scorecard updated.');
   const bowlTwoOvers=()=>run(async()=>{setBatch(true);setProgress(0);let saved=0;try{for(let i=0;i<12;i++){const d=await api(M+'/simulate',{});setLastBall(d.ball);onBall?.(d.ball);saved++;setProgress(saved);} }finally{setBatch(false);} },'12 deliveries saved. Scorecard updated.');
   const controls=[['0','dot'],['1','1'],['2','2'],['3','3'],['4','4'],['6','6'],['Wide','wide'],['No Ball','no-ball'],['Wicket','wicket']];
   return <Card title="Demo match simulator">
     <p className="m">Admin-only controls. Every delivery is saved in Neon and reflected in the live scorecard.</p>
+    <p>Match status: <b className={matchStatus==='PAUSED'?'m':'live'}>{matchStatus}</b></p>
+    <button disabled={batch||matchStatus==='LIVE'} onClick={()=>control('live')}>Start / Resume match</button>
+    <button disabled={batch||matchStatus==='PAUSED'} onClick={()=>control('paused')}>Pause match</button>
     <h4>Manual delivery</h4>
     <div className="actions">{controls.map(([label,value])=><button key={value} disabled={batch} className={value==='wicket'?'danger':''} onClick={()=>bowl(value)}>{label}</button>)}</div>
     <h4>Automatic simulation</h4>
@@ -92,6 +95,9 @@ function Admin({run,onBall}){const [lastBall,setLastBall]=useState(null),[batch,
   </Card>;
 }
 
+function Players(){const d=useLoad(M+'/players',true);return <Card title="Player statistics"><Table head={['Player','Runs','Balls','4s','6s','Wkts','SR','Econ']} rows={(d?.players||[]).map(p=>[p.name,p.runs,p.balls,p.fours,p.sixes,p.wickets,p.strikeRate,p.economy])} empty="Player statistics will appear after deliveries are recorded."/></Card>}
+function History(){const d=useLoad(M+'/history',true);return <Card title="Completed match history"><Table head={['Match','India','Australia','Result']} rows={(d?.history||[]).map(g=>[g.game,g.first,g.second,g.result])} empty="Completed matches will appear here."/></Card>}
+
 function App(){
   const [S,setS]=useState(null),[feed,setFeed]=useState([]),[tab,setTab]=useState('Overview'),[me,setMe]=useState(null),[note,setNote]=useState(''),[flash,setFlash]=useState(null),[cheers,setCheers]=useState([]),[up,setUp]=useState(false),last=useRef(0),busy=useRef(false);
   const run=async(fn,ok)=>{try{await fn();setNote(ok||'')}catch(e){setNote(e.message)}setTimeout(()=>setNote(''),3000)};
@@ -99,7 +105,7 @@ function App(){
   useEffect(()=>{refresh();if(token)api('/me').then(d=>setMe(d.user)).catch(()=>{token=null;store.set()})},[]);
   // Vercel serverless uses database polling instead of persistent WebSockets for match updates.
   useEffect(()=>{let active=true;const sync=async()=>{try{refresh();const cursor=last.current;const d=await api(M+'/balls?since='+cursor);if(!active)return;setUp(true);const fresh=(d.balls||[]).filter(b=>b.seq>cursor);if(fresh.length){last.current=fresh[fresh.length-1].seq;setFeed(f=>[...f,...fresh].slice(-60));const latest=fresh[fresh.length-1];if(latest.wicket||latest.runs>=4){setFlash(latest);setTimeout(()=>setFlash(x=>x===latest?null:x),1600);}}}catch{if(active)setUp(false)}};sync();const timer=setInterval(sync,2500);return()=>{active=false;clearInterval(timer)}},[refresh]);
-  const tabs=['Overview','Scorecard','Commentary','Predictions','Ask the Match','Friends','Admin'];
+  const tabs=['Overview','Scorecard','Commentary','Predictions','Players','History','Ask the Match','Friends','Admin'];
   return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
     <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
     {!up&&<p className="live">Reconnecting to the match…</p>}
@@ -110,9 +116,11 @@ function App(){
       {tab==='Scorecard'&&<>{S.first&&<Innings c={S.first}/>}<Innings c={S.score}/></>}
       {tab==='Commentary'&&<Commentary feed={feed} n={60}/>}
       {tab==='Predictions'&&<Predictions S={S} me={me} run={run}/>}
+      {tab==='Players'&&<Players/>}
+      {tab==='History'&&<History/>}
       {tab==='Ask the Match'&&<Ask run={run}/>}
       {tab==='Account'&&<Account me={me} setMe={setMe} run={run}/>}
-      {tab==='Admin'&&(me?.role==='admin'?<Admin run={run} onBall={b=>{last.current=Math.max(last.current,b.seq||0);setFeed(f=>[...f,b].slice(-60));refresh()}}/>:<Card title="Admin access"><p className="m">Current account role: {me?.role||'not logged in'}. Admin controls appear after signing in with the account configured by the ADMIN_EMAIL and ADMIN_PASSWORD environment variables. The server verifies these credentials and grants the admin role only when both match.</p>{!me&&<button className="go" onClick={()=>setTab('Account')}>Open login</button>}</Card>)}
+      {tab==='Admin'&&(me?.role==='admin'?<Admin run={run} status={S.status} onBall={b=>{last.current=Math.max(last.current,b.seq||0);setFeed(f=>[...f,b].slice(-60));refresh()}}/>:<Card title="Admin access"><p className="m">Current account role: {me?.role||'not logged in'}. Admin controls appear after signing in with the account configured by the ADMIN_EMAIL and ADMIN_PASSWORD environment variables. The server verifies these credentials and grants the admin role only when both match.</p>{!me&&<button className="go" onClick={()=>setTab('Account')}>Open login</button>}</Card>)}
     </section><aside><Chat run={run}/></aside></div></>}</main>
     {flash&&<div key={flash.seq} className={'flash '+(flash.wicket?'W':'n'+flash.runs)}>{flash.wicket?'WICKET!':flash.runs===6?'SIX!':'FOUR!'}</div>}
     <div id="toast" role="status">{note}</div></>;
