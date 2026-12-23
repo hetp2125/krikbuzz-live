@@ -95,6 +95,33 @@ function Admin({run,onBall,status='LIVE'}){const [matchStatus,setMatchStatus]=us
   </Card>;
 }
 
+function LiveMatches(){
+  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+  const load=useCallback(()=>api('/matches?source=live').then(d=>{setData(d);setError('')}).catch(e=>setError(e.message)).finally(()=>setLoading(false)),[]);
+  useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[load]);
+  return <Card title="Real live cricket scores">
+    <p className="m">Powered by CricketData. Scores refresh from our secure backend; provider requests are cached to protect the free API quota.</p>
+    {loading&&!data&&<p className="m">Loading current matches…</p>}
+    {error&&<p className="m">Live feed unavailable: {error}</p>}
+    {data&&!data.configured&&<><p>Live data connection is ready in the app, but the provider key has not been added to this Vercel deployment yet.</p>
+      <p className="m">Create a free CricketData account, then add its API key in Vercel as <b>CRICKETDATA_API_KEY</b> for Preview. Keep the key private and redeploy the preview.</p>
+      <p><a href="https://cricketdata.org/signup.aspx" target="_blank" rel="noreferrer">Get a CricketData API key</a></p>
+    </>}
+    {data?.configured&&<><p className="m">{data.matches.length} current matches · {data.cached?'Cached feed':'Fresh provider response'}{data.stale?' · Showing last saved data':''}</p>
+      {data.warning&&<p className="m">{data.warning}</p>}
+      {data.matches.length?data.matches.map(m=><article className="card" key={m.id||m.name}>
+        <div className="live">● {m.matchEnded?'COMPLETED':m.matchStarted?'LIVE':'UPCOMING'}</div>
+        <h3>{m.name}</h3>
+        <p className="m">{[m.matchType?.toUpperCase(),m.venue,m.date].filter(Boolean).join(' · ')}</p>
+        {m.score.length?m.score.map((s,i)=><p key={i}><b>{s.inning||('Innings '+(i+1))}</b><br/><span className="big">{s.runs}/{s.wickets}</span> <span className="m">({s.overs} overs)</span></p>):<p className="m">Score not available yet.</p>}
+        <p>{m.status}</p>
+      </article>):<p className="m">No current matches are being returned by the provider right now. Check again later.</p>}
+      {data.usage&&<p className="m">Provider API usage today: {data.usage.hitsToday??'—'} / {data.usage.hitsLimit??'—'} requests</p>}
+    </>}
+    <button onClick={()=>{setLoading(true);load()}}>Refresh live scores</button>
+  </Card>;
+}
+
 function Players(){const d=useLoad(M+'/players',true);return <Card title="Player statistics"><Table head={['Player','Runs','Balls','4s','6s','Wkts','SR','Econ']} rows={(d?.players||[]).map(p=>[p.name,p.runs,p.balls,p.fours,p.sixes,p.wickets,p.strikeRate,p.economy])} empty="Player statistics will appear after deliveries are recorded."/></Card>}
 function History(){const d=useLoad(M+'/history',true);return <Card title="Completed match history"><Table head={['Match','India','Australia','Result']} rows={(d?.history||[]).map(g=>[g.game,g.first,g.second,g.result])} empty="Completed matches will appear here."/></Card>}
 
@@ -105,13 +132,14 @@ function App(){
   useEffect(()=>{refresh();if(token)api('/me').then(d=>setMe(d.user)).catch(()=>{token=null;store.set()})},[]);
   // Vercel serverless uses database polling instead of persistent WebSockets for match updates.
   useEffect(()=>{let active=true;const sync=async()=>{try{refresh();const cursor=last.current;const d=await api(M+'/balls?since='+cursor);if(!active)return;setUp(true);const fresh=(d.balls||[]).filter(b=>b.seq>cursor);if(fresh.length){last.current=fresh[fresh.length-1].seq;setFeed(f=>[...f,...fresh].slice(-60));const latest=fresh[fresh.length-1];if(latest.wicket||latest.runs>=4){setFlash(latest);setTimeout(()=>setFlash(x=>x===latest?null:x),1600);}}}catch{if(active)setUp(false)}};sync();const timer=setInterval(sync,2500);return()=>{active=false;clearInterval(timer)}},[refresh]);
-  const tabs=['Overview','Scorecard','Commentary','Predictions','Players','History','Ask the Match','Friends','Admin'];
+  const tabs=['Overview','Live Cricket','Scorecard','Commentary','Predictions','Players','History','Ask the Match','Friends','Admin'];
   return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
     <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
     {!up&&<p className="live">Reconnecting to the match…</p>}
     {!S?(tab==='Account'?<div className="grid"><section><Account me={me} setMe={setMe} run={run}/></section></div>:<Card className="hero">Loading the scoreboard…</Card>):<><Stadium ball={feed.at(-1)} cheers={cheers}/><Score S={S}/><div className="card">{['🔥','👏','🥁','📣'].map(e=><button key={e} aria-label={'Cheer '+e} onClick={()=>run(()=>api(M+'/cheer',{emoji:e}))}>{e}</button>)} <span className="m">Cheer to raise the noise</span></div><Voice ball={feed.at(-1)}/><QuickCall api={api} run={run} seq={feed.at(-1)?.seq}/><nav>{tabs.map(t=><button key={t} className={t===tab?'on':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
     <div className="grid"><section>
       {tab==='Overview'&&<><Momentum S={S} feed={feed} api={api}/><Overview S={S} feed={feed}/></>}
+      {tab==='Live Cricket'&&<LiveMatches/>}
       {tab==='Friends'&&<Rooms api={api} run={run} me={me} token={token}/>}
       {tab==='Scorecard'&&<>{S.first&&<Innings c={S.first}/>}<Innings c={S.score}/></>}
       {tab==='Commentary'&&<Commentary feed={feed} n={60}/>}
