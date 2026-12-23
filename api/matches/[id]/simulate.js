@@ -84,9 +84,19 @@ export default async function handler(req, res) {
     }
 
     const over = Math.floor(current.legal / 6) + 1;
+    const requested = req.body?.outcome;
+    const allowed = ['dot', '1', '2', '3', '4', '6', 'wide', 'no-ball', 'wicket'];
+    if (requested !== undefined && !allowed.includes(String(requested))) {
+      return res.status(400).json({ error: 'Unsupported delivery outcome' });
+    }
     const random = Math.random() * 100;
     let type = 'legal', runs = 0, extras = 0, wicket = false;
-    if (random < 4) { type = 'wd'; extras = 1; }
+    if (requested !== undefined) {
+      if (requested === 'wide') { type = 'wd'; extras = 1; }
+      else if (requested === 'no-ball') { type = 'nb'; extras = 1; }
+      else if (requested === 'wicket') { wicket = true; }
+      else runs = requested === 'dot' ? 0 : Number(requested);
+    } else if (random < 4) { type = 'wd'; extras = 1; }
     else if (random < 5) { type = 'nb'; extras = 1; runs = [0, 1, 4, 6][Math.floor(Math.random() * 4)]; }
     else if (random < 10) { wicket = true; }
     else runs = random < 42 ? 0 : random < 72 ? 1 : random < 80 ? 2 : random < 81 ? 3 : random < 93 ? 4 : 6;
