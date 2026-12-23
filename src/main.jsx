@@ -91,7 +91,7 @@ function App(){
   useEffect(()=>{refresh();if(token)api('/me').then(d=>setMe(d.user)).catch(()=>{token=null;store.set()})},[]);
   // Vercel serverless uses database polling instead of persistent WebSockets for match updates.
   useEffect(()=>{let active=true;const sync=async()=>{try{refresh();const cursor=last.current;const d=await api(M+'/balls?since='+cursor);if(!active)return;setUp(true);const fresh=(d.balls||[]).filter(b=>b.seq>cursor);if(fresh.length){last.current=fresh[fresh.length-1].seq;setFeed(f=>[...f,...fresh].slice(-60));const latest=fresh[fresh.length-1];if(latest.wicket||latest.runs>=4){setFlash(latest);setTimeout(()=>setFlash(x=>x===latest?null:x),1600);}}}catch{if(active)setUp(false)}};sync();const timer=setInterval(sync,2500);return()=>{active=false;clearInterval(timer)}},[refresh]);
-  const tabs=['Overview','Scorecard','Commentary','Predictions','Ask the Match','Friends',...(me?.role==='admin'?['Admin']:[])];
+  const tabs=['Overview','Scorecard','Commentary','Predictions','Ask the Match','Friends','Admin'];
   return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
     <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
     {!up&&<p className="live">Reconnecting to the match…</p>}
@@ -104,7 +104,7 @@ function App(){
       {tab==='Predictions'&&<Predictions S={S} me={me} run={run}/>}
       {tab==='Ask the Match'&&<Ask run={run}/>}
       {tab==='Account'&&<Account me={me} setMe={setMe} run={run}/>}
-      {tab==='Admin'&&me?.role==='admin'&&<Admin run={run} onBall={b=>{last.current=Math.max(last.current,b.seq||0);setFeed(f=>[...f,b].slice(-60));refresh()}}/>}
+      {tab==='Admin'&&(me?.role==='admin'?<Admin run={run} onBall={b=>{last.current=Math.max(last.current,b.seq||0);setFeed(f=>[...f,b].slice(-60));refresh()}}/>:<Card title="Admin access"><p className="m">Current account role: {me?.role||'not logged in'}. Admin controls appear after signing in with the account configured by the ADMIN_EMAIL and ADMIN_PASSWORD environment variables. The server verifies these credentials and grants the admin role only when both match.</p>{!me&&<button className="go" onClick={()=>setTab('Account')}>Open login</button>}</Card>)}
     </section><aside><Chat run={run}/></aside></div></>}</main>
     {flash&&<div key={flash.seq} className={'flash '+(flash.wicket?'W':'n'+flash.runs)}>{flash.wicket?'WICKET!':flash.runs===6?'SIX!':'FOUR!'}</div>}
     <div id="toast" role="status">{note}</div></>;
