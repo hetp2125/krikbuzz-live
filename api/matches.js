@@ -72,6 +72,28 @@ export default async function handler(req, res) {
   }
 
 
+
+  if (req.query.source === 'recent') {
+    try {
+      const sql = getSql();
+      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_recent_matches' LIMIT 1`;
+      const cachedAt = rows[0]?.updated_at ? new Date(rows[0].updated_at).getTime() : 0;
+      if (rows[0]?.value && Date.now() - cachedAt < 15 * 60 * 1000) return res.status(200).json({ ...rows[0].value, cached: true, refreshedAt: cachedAt });
+      const apiKey = process.env.CRICKETDATA_API_KEY;
+      if (!apiKey) return res.status(503).json({ error: 'CricketData API key is not configured.' });
+      const url = new URL('https://api.cricapi.com/v1/matches');
+      url.searchParams.set('apikey', apiKey); url.searchParams.set('offset', '0');
+      const upstream = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+      if (!upstream.ok) throw new Error('Recent matches provider returned HTTP ' + upstream.status);
+      const payload = await upstream.json();
+      if (payload.status !== 'success' || !Array.isArray(payload.data)) throw new Error(payload.reason || payload.message || 'Recent matches unavailable');
+      const matches = payload.data.map((match) => ({ id: String(match.id || ''), name: match.name || (Array.isArray(match.teams) ? match.teams.join(' vs ') : 'Cricket match'), matchType: match.matchType || '', status: match.status || 'Status unavailable', venue: match.venue || '', date: match.date || '', dateTimeGMT: match.dateTimeGMT || '', teams: Array.isArray(match.teams) ? match.teams : [], score: Array.isArray(match.score) ? match.score.map((item) => ({ inning: item.inning || '', runs: Number(item.r ?? 0), wickets: Number(item.w ?? 0), overs: item.o ?? 0 })) : [], matchStarted: true, matchEnded: /won|draw|tied|no result|abandoned|cancelled|match ended/i.test(match.status || ''), fantasyEnabled: Boolean(match.fantasyEnabled) }));
+      const response = { source: 'cricketdata', configured: true, matches };
+      await sql`INSERT INTO public.app_meta (key, value, updated_at) VALUES ('live_recent_matches', ${JSON.stringify(response)}::jsonb, NOW()) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`;
+      return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
+    } catch (error) { return res.status(502).json({ error: 'Unable to load recent cricket results. ' + error.message }); }
+  }
+
   if (req.query.source === 'scorecard') {
     const matchId = String(req.query.id || '');
     if (!/^[a-zA-Z0-9-]{8,80}$/.test(matchId)) return res.status(400).json({ error: 'A valid match ID is required.' });
