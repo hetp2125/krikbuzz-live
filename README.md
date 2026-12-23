@@ -30,8 +30,8 @@ Create a Docker web service from this repo. Set `JWT_SECRET`, `ADMIN_EMAIL`, `AD
 | AI commentary | LLM with key (skipped when 3 requests are already in flight), otherwise templates |
 | Ask the Match | Computed from stored balls; limited set of question types |
 | UI loading, error, accessibility | Basic |
-| Redis scaling, AI innings summary | Not done |
-| Push, offline PWA, voice Ask | Not done |
+| Redis scaling, AI innings summary | Done |
+| Push, offline PWA, voice Ask | Done |
 
 ## AI usage log
 | Tool | Used for |
