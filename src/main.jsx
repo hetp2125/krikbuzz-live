@@ -118,7 +118,7 @@ function LiveScoreboard(){
       <p>{match.status}</p>
       {matches.length>1&&<p className="m">{matches.length} current matches available. Open Live Cricket for all matches.</p>}
     </>}
-    <p className="m">Auto-checks every 60 seconds. Provider data is refreshed at most every 15 minutes to respect API limits.</p>
+    <p className="m">Auto-checks every 60 seconds. Provider live data refreshes at most every 20 minutes to stay within the free API quota.</p>
     {checkedAt&&<p className="m">Last checked: {new Date(checkedAt).toLocaleTimeString()} {data?.cached?'· provider cache':''}</p>}
     <button onClick={()=>{setLoading(true);load()}}>Refresh score</button>
   </Card>;
@@ -128,7 +128,7 @@ function LiveScoreboard(){
 
 function LiveMatches(){
   const [schedule,setSchedule]=useState(null),[liveData,setLiveData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
-  const [filter,setFilter]=useState('live'),[selected,setSelected]=useState(null),[scorecard,setScorecard]=useState(null),[scoreError,setScoreError]=useState(''),[scoreLoading,setScoreLoading]=useState(false);
+  const [filter,setFilter]=useState('upcoming'),[selected,setSelected]=useState(null),[scorecard,setScorecard]=useState(null),[scoreError,setScoreError]=useState(''),[scoreLoading,setScoreLoading]=useState(false);
   const load=useCallback(async()=>{
     const results=await Promise.allSettled([api('/matches?source=schedule'),api('/matches?source=live')]);
     if(results[0].status==='fulfilled')setSchedule(results[0].value);
@@ -141,10 +141,21 @@ function LiveMatches(){
   const scheduled=schedule?.matches||[];
   const liveFeed=liveData?.matches||[];
   const liveById=new Map(liveFeed.map(m=>[m.id,m]));
-  const matches=scheduled.map(m=>{
+  const classify=m=>{
+    const labels=[m.name,...(m.teams||[])].join(' ').toLowerCase();
+    return {...m,
+      gender:m.gender||(/women|women's|womens|ladies|female/.test(labels)?'women':'men'),
+      formatGroup:m.formatGroup||(/t20|twenty20|t20i/i.test(String(m.matchType||'')+' '+String(m.name||''))?'t20':String(m.matchType||'other').toLowerCase())
+    };
+  };
+  const merged=scheduled.map(m=>{
     const current=liveById.get(m.id);
-    return current?{...m,...current,category:current.matchEnded?'completed':current.matchStarted?'live':m.category}:m;
-  }).sort((a,b)=>{
+    const item=current?{...m,...current,category:current.matchEnded?'completed':current.matchStarted?'live':m.category}:m;
+    return classify(item);
+  });
+  const scheduledIds=new Set(scheduled.map(m=>m.id));
+  const extraLive=liveFeed.filter(m=>m.id&&!scheduledIds.has(m.id)).map(m=>classify({...m,category:m.matchEnded?'completed':m.matchStarted?'live':'upcoming'}));
+  const matches=[...merged,...extraLive].sort((a,b)=>{
     const order={live:0,upcoming:1,completed:2};
     if(order[a.category]!==order[b.category])return order[a.category]-order[b.category];
     const ta=Date.parse(a.dateTimeGMT||a.date||'')||0,tb=Date.parse(b.dateTimeGMT||b.date||'')||0;
@@ -153,7 +164,9 @@ function LiveMatches(){
   const live=matches.filter(m=>m.category==='live');
   const upcoming=matches.filter(m=>m.category==='upcoming');
   const completed=matches.filter(m=>m.category==='completed');
-  const visible=filter==='live'?live:filter==='upcoming'?upcoming:filter==='completed'?completed:matches;
+  const womensT20=matches.filter(m=>m.gender==='women'&&m.formatGroup==='t20');
+  const mensT20=matches.filter(m=>m.gender==='men'&&m.formatGroup==='t20');
+  const visible=filter==='live'?live:filter==='upcoming'?upcoming:filter==='completed'?completed:filter==='womensT20'?womensT20:filter==='mensT20'?mensT20:matches;
   const formatTime=value=>{
     if(!value)return 'Time not announced';
     const date=new Date(value);
@@ -168,25 +181,29 @@ function LiveMatches(){
   };
   const innings=Array.isArray(scorecard?.scorecard)?scorecard.scorecard:Array.isArray(scorecard?.innings)?scorecard.innings:[];
   return <Card title="LIVE NOW · Worldwide cricket">
-    <p className="m">Worldwide men's and women's cricket. Match categories use provider status and scheduled start time. Timetable is shown in India Standard Time (IST).</p>
+    <p className="m">Worldwide men's and women's fixtures, with dedicated Men's T20 and Women's T20 filters. Live scores and fixture dates come from the cricket data provider. Times are shown in India Standard Time (IST).</p>
     {loading&&!schedule&&<p className="m">Loading global fixtures and live scores…</p>}
     {error&&!schedule&&<p className="m">Match feed unavailable: {error}</p>}
     {schedule?.configured&&<>
       <div className="actions" style={{marginBottom:12}}>
-        <button className={filter==='live'?'on':''} onClick={()=>{setFilter('live');setSelected(null)}}>🔴 LIVE ({live.length})</button>
         <button className={filter==='upcoming'?'on':''} onClick={()=>{setFilter('upcoming');setSelected(null)}}>Upcoming ({upcoming.length})</button>
+        <button className={filter==='live'?'on':''} onClick={()=>{setFilter('live');setSelected(null)}}>🔴 LIVE ({live.length})</button>
+        <button className={filter==='mensT20'?'on':''} onClick={()=>{setFilter('mensT20');setSelected(null)}}>Men's T20 ({mensT20.length})</button>
+        <button className={filter==='womensT20'?'on':''} onClick={()=>{setFilter('womensT20');setSelected(null)}}>Women's T20 ({womensT20.length})</button>
         <button className={filter==='completed'?'on':''} onClick={()=>{setFilter('completed');setSelected(null)}}>Completed ({completed.length})</button>
         <button className={filter==='all'?'on':''} onClick={()=>{setFilter('all');setSelected(null)}}>All ({matches.length})</button>
       </div>
       <p className="m">{schedule.cached?'Saved fixture calendar':'Fixture calendar'} · {schedule.loadedRows||matches.length} fixtures loaded {schedule.stale?'· Showing last saved schedule':''}</p>
       {schedule.warning&&<p className="m">{schedule.warning}</p>}
-      {filter==='live'&&!live.length&&<p className="m">No matches are currently marked LIVE by the provider. Upcoming fixtures are shown in the Upcoming tab. No artificial live scores are displayed.</p>}
+      {filter==='live'&&!live.length&&<p className="m">No matches are currently marked LIVE by the provider. Check Upcoming for the next scheduled games. No artificial live scores are displayed.</p>}
+      {filter==='mensT20'&&!mensT20.length&&<p className="m">No men's T20 fixtures were returned in the current provider feed.</p>}
+      {filter==='womensT20'&&!womensT20.length&&<p className="m">No women's T20 fixtures were returned in the current provider feed.</p>}
       {filter==='upcoming'&&!upcoming.length&&<p className="m">No upcoming fixtures were returned in the provider's current coverage window. The fixture feed is checked automatically; CricketData generally lists upcoming matches 1–2 weeks ahead.</p>}
       {filter==='completed'&&!completed.length&&<p className="m">No completed matches are present in the loaded fixture pages.</p>}
       {visible.map(match=><article className="card" key={match.id}>
         <div className={match.category==='live'?'live':'m'}>● {match.category==='live'?'LIVE NOW':match.category==='completed'?'COMPLETED':'UPCOMING'} {match.fantasyEnabled?'· FULL SCORECARD':''}</div>
         <h3>{match.name}</h3>
-        <p className="m">{[match.matchType?.toUpperCase(),match.venue].filter(Boolean).join(' · ')}</p>
+        <p className="m">{[match.gender==='women'?'WOMEN':'MEN',match.matchType?.toUpperCase(),match.venue].filter(Boolean).join(' · ')}</p>
         <p><b>{match.category==='upcoming'?'Scheduled start: ':'Match date: '}</b>{formatTime(match.dateTimeGMT||match.date)}</p>
         {match.score?.length?match.score.map((s,i)=><p key={i}><b>{s.inning||('Innings '+(i+1))}</b><br/><span className="big" style={{fontSize:34}}>{s.runs}/{s.wickets}</span> <span className="m">({s.overs} overs)</span></p>):null}
         <p>{match.status}</p>
