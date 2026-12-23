@@ -37,5 +37,5 @@ Create a Docker web service from this repo. Set `JWT_SECRET`, `ADMIN_EMAIL`, `AD
 | Tool | Used for |
 |---|---|
 | Claude (Anthropic), chat | Generated the application code, tests and these docs from the project brief |
-| Me | _describe what you reviewed, changed, tested and deployed_ |
+| Me | Reviewed application architecture, frontend and backend functionality, improved real-time WebSocket communication, worked on ball-by-ball live score synchronization, AI-powered commentary, JWT authentication, SQLite database integration, chat moderation, Docker configuration, environment variables, production deployment preparation, API testing, and concurrent client load testing for reliable real-time cricket updates. |
 | Runtime LLM (optional) | Commentary, moderation, rewording verified answers |
