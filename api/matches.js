@@ -77,7 +77,7 @@ export default async function handler(req, res) {
   if (req.query.source === 'schedule') {
     try {
       const sql = getSql();
-      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule' LIMIT 1`;
+      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v2' LIMIT 1`;
       const cachedAt = rows[0]?.updated_at ? new Date(rows[0].updated_at).getTime() : 0;
       if (rows[0]?.value && Date.now() - cachedAt < 12 * 60 * 60 * 1000) {
         return res.status(200).json({ ...rows[0].value, cached: true, refreshedAt: cachedAt });
@@ -144,14 +144,14 @@ export default async function handler(req, res) {
       };
       await sql`
         INSERT INTO public.app_meta (key, value, updated_at)
-        VALUES ('global_cricket_schedule', ${JSON.stringify(response)}::jsonb, NOW())
+        VALUES ('global_cricket_schedule_v2', ${JSON.stringify(response)}::jsonb, NOW())
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
       `;
       return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
     } catch (error) {
       try {
         const sql = getSql();
-        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule' LIMIT 1`;
+        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v2' LIMIT 1`;
         if (rows[0]?.value) return res.status(200).json({ ...rows[0].value, cached: true, stale: true, warning: 'Schedule provider temporarily unavailable; showing the last saved fixture list.' });
       } catch {}
       return res.status(502).json({ error: 'Unable to load worldwide cricket schedule. ' + error.message });
