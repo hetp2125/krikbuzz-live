@@ -1,7 +1,7 @@
 # Krikbuzz Live
 Real-time simulated cricket match centre (React, Express, ws, SQLite).
 
-**Live link:** _add after deploying_
+**Live link:** [_add after deploying_](https://krikbuzz-live-beta-eight.vercel.app/)
 
 ## Setup
 Node 22.13+.
