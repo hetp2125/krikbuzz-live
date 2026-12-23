@@ -1,5 +1,7 @@
 import { getSql, sendError } from './_lib/db.js';
 
+const providerFlag = (value) => value === true || value === 1 || ['true', '1', 'yes'].includes(String(value ?? '').trim().toLowerCase());
+
 const TEAMS = [
   ['India', ['Rohit Sharma', 'Shubman Gill', 'Virat Kohli', 'Suryakumar Yadav', 'Rishabh Pant', 'Hardik Pandya', 'Ravindra Jadeja', 'Axar Patel', 'Kuldeep Yadav', 'Jasprit Bumrah', 'Mohammed Siraj']],
   ['Australia', ['Travis Head', 'Mitchell Marsh', 'Josh Inglis', 'Glenn Maxwell', 'Tim David', 'Marcus Stoinis', 'Matthew Short', 'Pat Cummins', 'Mitchell Starc', 'Adam Zampa', 'Josh Hazlewood']]
@@ -77,7 +79,7 @@ export default async function handler(req, res) {
   if (req.query.source === 'schedule') {
     try {
       const sql = getSql();
-      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v2' LIMIT 1`;
+      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v3' LIMIT 1`;
       const cachedAt = rows[0]?.updated_at ? new Date(rows[0].updated_at).getTime() : 0;
       if (rows[0]?.value && Date.now() - cachedAt < 12 * 60 * 60 * 1000) {
         return res.status(200).json({ ...rows[0].value, cached: true, refreshedAt: cachedAt });
@@ -105,8 +107,8 @@ export default async function handler(req, res) {
         const status = String(match.status || 'Schedule status unavailable');
         const lower = status.toLowerCase();
         const start = match.dateTimeGMT ? Date.parse(match.dateTimeGMT) : match.date ? Date.parse(match.date + 'T00:00:00Z') : NaN;
-        const ended = Boolean(match.matchEnded) || /won|draw|tied|no result|abandoned|cancelled|match ended|completed/i.test(lower);
-        const started = !ended && (Boolean(match.matchStarted) || /live|innings|stumps|day [1-5]|break|lunch|tea|toss|in progress|delayed|rain|weather/i.test(lower));
+        const ended = providerFlag(match.matchEnded) || /won|draw|tied|no result|abandoned|cancelled|match ended|completed/i.test(lower);
+        const started = !ended && (providerFlag(match.matchStarted) || /live|innings|stumps|day [1-5]|break|lunch|tea|toss|in progress|delayed|rain|weather/i.test(lower));
         const category = ended ? 'completed' : started ? 'live' : 'upcoming';
         const name = match.name || (Array.isArray(match.teams) ? match.teams.join(' vs ') : 'Cricket match');
         const labels = [name, ...(Array.isArray(match.teams) ? match.teams : [])].join(' ').toLowerCase();
@@ -144,14 +146,14 @@ export default async function handler(req, res) {
       };
       await sql`
         INSERT INTO public.app_meta (key, value, updated_at)
-        VALUES ('global_cricket_schedule_v2', ${JSON.stringify(response)}::jsonb, NOW())
+        VALUES ('global_cricket_schedule_v3', ${JSON.stringify(response)}::jsonb, NOW())
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
       `;
       return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
     } catch (error) {
       try {
         const sql = getSql();
-        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v2' LIMIT 1`;
+        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v3' LIMIT 1`;
         if (rows[0]?.value) return res.status(200).json({ ...rows[0].value, cached: true, stale: true, warning: 'Schedule provider temporarily unavailable; showing the last saved fixture list.' });
       } catch {}
       return res.status(502).json({ error: 'Unable to load worldwide cricket schedule. ' + error.message });
@@ -217,7 +219,7 @@ export default async function handler(req, res) {
   if (req.query.source === 'live') {
     try {
       const sql = getSql();
-      const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
+      const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache_v2' LIMIT 1`;
       const cached = cachedRows[0]?.value;
       const cachedAt = cachedRows[0]?.updated_at ? new Date(cachedRows[0].updated_at).getTime() : 0;
       const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 20 * 60 * 1000;
@@ -256,8 +258,8 @@ export default async function handler(req, res) {
           wickets: Number(item.w ?? 0),
           overs: item.o ?? 0
         })) : [],
-        matchStarted: Boolean(match.matchStarted),
-        matchEnded: Boolean(match.matchEnded),
+        matchStarted: providerFlag(match.matchStarted),
+        matchEnded: providerFlag(match.matchEnded),
         gender: /women|women's|womens|ladies|female/i.test([match.name, ...(Array.isArray(match.teams) ? match.teams : [])].join(' ')) ? 'women' : 'men',
         formatGroup: /t20|twenty20|t20i/i.test(String(match.matchType || '') + ' ' + String(match.name || '')) ? 't20' : String(match.matchType || 'other').toLowerCase(),
         fantasyEnabled: Boolean(match.fantasyEnabled)
@@ -269,14 +271,14 @@ export default async function handler(req, res) {
       };
       await sql`
         INSERT INTO public.app_meta (key, value, updated_at)
-        VALUES ('live_cricket_cache', ${JSON.stringify(response)}::jsonb, NOW())
+        VALUES ('live_cricket_cache_v2', ${JSON.stringify(response)}::jsonb, NOW())
         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
       `;
       return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
     } catch (error) {
       try {
         const sql = getSql();
-        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
+        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache_v2' LIMIT 1`;
         if (rows[0]?.value) return res.status(200).json({
           ...rows[0].value, cached: true, stale: true,
           refreshedAt: rows[0].updated_at ? new Date(rows[0].updated_at).getTime() : null,
