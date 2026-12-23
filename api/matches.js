@@ -71,6 +71,42 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+
+  if (req.query.source === 'scorecard') {
+    const matchId = String(req.query.id || '');
+    if (!/^[a-zA-Z0-9-]{8,80}$/.test(matchId)) return res.status(400).json({ error: 'A valid match ID is required.' });
+    try {
+      const sql = getSql();
+      const cacheKey = 'live_scorecard_' + matchId;
+      const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key=${cacheKey} LIMIT 1`;
+      const cachedAt = cachedRows[0]?.updated_at ? new Date(cachedRows[0].updated_at).getTime() : 0;
+      if (cachedRows[0]?.value && Date.now() - cachedAt < 2 * 60 * 1000) {
+        return res.status(200).json({ ...cachedRows[0].value, cached: true, refreshedAt: cachedAt });
+      }
+      const apiKey = process.env.CRICKETDATA_API_KEY;
+      if (!apiKey) return res.status(503).json({ error: 'CricketData API key is not configured.' });
+      const url = new URL('https://api.cricapi.com/v1/match_scorecard');
+      url.searchParams.set('apikey', apiKey);
+      url.searchParams.set('offset', '0');
+      url.searchParams.set('id', matchId);
+      const upstream = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+      if (!upstream.ok) throw new Error('Scorecard provider returned HTTP ' + upstream.status);
+      const payload = await upstream.json();
+      if (payload.status !== 'success' || !payload.data) {
+        return res.status(404).json({ error: payload.reason || payload.message || 'Detailed scorecard is not available for this match.' });
+      }
+      const response = { source: 'cricketdata', matchId, scorecard: payload.data };
+      await sql`
+        INSERT INTO public.app_meta (key, value, updated_at)
+        VALUES (${cacheKey}, ${JSON.stringify(response)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+      `;
+      return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
+    } catch (error) {
+      return res.status(502).json({ error: 'Unable to load detailed scorecard. ' + error.message });
+    }
+  }
+
   if (req.query.source === 'live') {
     try {
       const sql = getSql();
@@ -114,7 +150,8 @@ export default async function handler(req, res) {
           overs: item.o ?? 0
         })) : [],
         matchStarted: Boolean(match.matchStarted),
-        matchEnded: Boolean(match.matchEnded)
+        matchEnded: Boolean(match.matchEnded),
+        fantasyEnabled: Boolean(match.fantasyEnabled)
       }));
 
       const response = {
