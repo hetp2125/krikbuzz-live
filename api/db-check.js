@@ -1,14 +1,8 @@
 import { neon } from '@neondatabase/serverless';
 
 const REQUIRED_TABLES = [
-  'users',
-  'balls',
-  'preds',
-  'chat',
-  'calls',
-  'rooms',
-  'rchat',
-  'app_meta'
+  'users', 'balls', 'preds', 'chat',
+  'calls', 'rooms', 'rchat', 'app_meta'
 ];
 
 const CONNECTION_VARIABLES = [
@@ -60,11 +54,24 @@ export default async function handler(req, res) {
 
       const tables = rows.map((row) => `${row.table_schema}.${row.table_name}`);
       const publicTables = new Set(
-        rows
-          .filter((row) => row.table_schema === 'public')
-          .map((row) => row.table_name)
+        rows.filter((row) => row.table_schema === 'public').map((row) => row.table_name)
       );
       const missingTables = REQUIRED_TABLES.filter((table) => !publicTables.has(table));
+
+      let marker = { checked: false, found: false };
+      if (publicTables.has('app_meta')) {
+        const markerRows = await sql`
+          SELECT value
+          FROM public.app_meta
+          WHERE key = 'krikbuzz_connection_test'
+          LIMIT 1
+        `;
+        marker = {
+          checked: true,
+          found: markerRows.length > 0,
+          value: markerRows[0]?.value ?? null
+        };
+      }
 
       results.push({
         variable: candidate.name,
@@ -73,6 +80,7 @@ export default async function handler(req, res) {
         currentSchema: identity.current_schema,
         tables,
         missingTables,
+        sqlEditorMarker: marker,
         ok: missingTables.length === 0
       });
     } catch (error) {
@@ -80,7 +88,7 @@ export default async function handler(req, res) {
       results.push({
         variable: candidate.name,
         connected: false,
-        error: 'Connection failed for this configured variable'
+        error: 'Connection failed while checking this configured variable'
       });
     }
   }
