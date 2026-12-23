@@ -68,6 +68,8 @@ export default async function handler(req, res) {
     if (!users.length) return res.status(401).json({ error: 'User not found' });
     if (users[0].role !== 'admin') return res.status(403).json({ error: 'Admin only' });
 
+    const controlRows = await sql`SELECT value FROM public.app_meta WHERE key='demo_match_control' LIMIT 1`;
+    if (controlRows[0]?.value?.status === 'paused') return res.status(409).json({error:'Match is paused. Resume it from Admin.'});
     const latest = await sql`SELECT game, innings FROM public.balls ORDER BY seq DESC LIMIT 1`;
     let game = Number(latest[0]?.game || 1);
     let innings = Number(latest[0]?.innings || 1);
