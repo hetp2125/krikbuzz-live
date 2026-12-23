@@ -96,7 +96,7 @@ function App(){
   return <><header><b className="logo">🏏 Krikbuzz Live</b><button onClick={()=>setTab('Account')}>{me?me.name:'Log in'}</button></header><main>
     <h1>Cricket is more than a game.</h1><p className="m">Every delivery tells a story. Every fan has a voice.</p>
     {!up&&<p className="live">Reconnecting to the match…</p>}
-    {!S?<Card className="hero">Loading the scoreboard…</Card>:<><Stadium ball={feed.at(-1)} cheers={cheers}/><Score S={S}/><div className="card">{['🔥','👏','🥁','📣'].map(e=><button key={e} aria-label={'Cheer '+e} onClick={()=>run(()=>api(M+'/cheer',{emoji:e}))}>{e}</button>)} <span className="m">Cheer to raise the noise</span></div><Voice ball={feed.at(-1)}/><QuickCall api={api} run={run} seq={feed.at(-1)?.seq}/><nav>{tabs.map(t=><button key={t} className={t===tab?'on':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+    {!S?(tab==='Account'?<div className="grid"><section><Account me={me} setMe={setMe} run={run}/></section></div>:<Card className="hero">Loading the scoreboard…</Card>):<><Stadium ball={feed.at(-1)} cheers={cheers}/><Score S={S}/><div className="card">{['🔥','👏','🥁','📣'].map(e=><button key={e} aria-label={'Cheer '+e} onClick={()=>run(()=>api(M+'/cheer',{emoji:e}))}>{e}</button>)} <span className="m">Cheer to raise the noise</span></div><Voice ball={feed.at(-1)}/><QuickCall api={api} run={run} seq={feed.at(-1)?.seq}/><nav>{tabs.map(t=><button key={t} className={t===tab?'on':''} onClick={()=>setTab(t)}>{t}</button>)}</nav>
     <div className="grid"><section>
       {tab==='Overview'&&<><Momentum S={S} feed={feed} api={api}/><Overview S={S} feed={feed}/></>}
       {tab==='Friends'&&<Rooms api={api} run={run} me={me} token={token}/>}
