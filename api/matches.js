@@ -77,7 +77,7 @@ export default async function handler(req, res) {
       const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
       const cached = cachedRows[0]?.value;
       const cachedAt = cachedRows[0]?.updated_at ? new Date(cachedRows[0].updated_at).getTime() : 0;
-      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 20 * 60 * 1000;
+      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 15 * 60 * 1000;
       if (cacheFresh) return res.status(200).json({ ...cached, cached: true, refreshedAt: cachedAt });
 
       const apiKey = process.env.CRICKETDATA_API_KEY;
