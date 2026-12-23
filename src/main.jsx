@@ -125,17 +125,41 @@ function LiveScoreboard(){
 }
 
 
+
 function LiveMatches(){
-  const [data,setData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
-  const [filter,setFilter]=useState('live'),[selected,setSelected]=useState(null),[scorecard,setScorecard]=useState(null),[scoreError,setScoreError]=useState(''),[scoreLoading,setScoreLoading]=useState(false),[recent,setRecent]=useState(null),[recentError,setRecentError]=useState('');
-  const load=useCallback(()=>api('/matches?source=live').then(d=>{setData(d);setError('')}).catch(e=>setError(e.message)).finally(()=>setLoading(false)),[]);
+  const [schedule,setSchedule]=useState(null),[liveData,setLiveData]=useState(null),[error,setError]=useState(''),[loading,setLoading]=useState(true);
+  const [filter,setFilter]=useState('live'),[selected,setSelected]=useState(null),[scorecard,setScorecard]=useState(null),[scoreError,setScoreError]=useState(''),[scoreLoading,setScoreLoading]=useState(false);
+  const load=useCallback(async()=>{
+    const results=await Promise.allSettled([api('/matches?source=schedule'),api('/matches?source=live')]);
+    if(results[0].status==='fulfilled')setSchedule(results[0].value);
+    if(results[1].status==='fulfilled')setLiveData(results[1].value);
+    const failures=results.filter(x=>x.status==='rejected');
+    setError(failures.length===2?failures[0].reason?.message||'Unable to load match data':'');
+    setLoading(false);
+  },[]);
   useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[load]);
-  const matches=data?.matches||[];
-  const live=matches.filter(m=>m.matchStarted&&!m.matchEnded);
-  const upcoming=matches.filter(m=>!m.matchStarted&&!m.matchEnded);
-  const completed=matches.filter(m=>m.matchEnded);
-  const loadRecent=async()=>{if(recent)return;try{const d=await api('/matches?source=recent');setRecent(d.matches||[]);setRecentError('');}catch(e){setRecentError(e.message);}};
+  const scheduled=schedule?.matches||[];
+  const liveFeed=liveData?.matches||[];
+  const liveById=new Map(liveFeed.map(m=>[m.id,m]));
+  const matches=scheduled.map(m=>{
+    const current=liveById.get(m.id);
+    return current?{...m,...current,category:current.matchEnded?'completed':current.matchStarted?'live':m.category}:m;
+  }).sort((a,b)=>{
+    const order={live:0,upcoming:1,completed:2};
+    if(order[a.category]!==order[b.category])return order[a.category]-order[b.category];
+    const ta=Date.parse(a.dateTimeGMT||a.date||'')||0,tb=Date.parse(b.dateTimeGMT||b.date||'')||0;
+    return a.category==='upcoming'?ta-tb:tb-ta;
+  });
+  const live=matches.filter(m=>m.category==='live');
+  const upcoming=matches.filter(m=>m.category==='upcoming');
+  const completed=matches.filter(m=>m.category==='completed');
   const visible=filter==='live'?live:filter==='upcoming'?upcoming:filter==='completed'?completed:matches;
+  const formatTime=value=>{
+    if(!value)return 'Time not announced';
+    const date=new Date(value);
+    if(Number.isNaN(date.getTime()))return value;
+    return new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',weekday:'short',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true}).format(date)+' IST';
+  };
   const openScorecard=async match=>{
     setSelected(match);setScorecard(null);setScoreError('');setScoreLoading(true);
     try{const d=await api('/matches?source=scorecard&id='+encodeURIComponent(match.id));setScorecard(d.scorecard||null);}
@@ -144,31 +168,33 @@ function LiveMatches(){
   };
   const innings=Array.isArray(scorecard?.scorecard)?scorecard.scorecard:Array.isArray(scorecard?.innings)?scorecard.innings:[];
   return <Card title="LIVE NOW · Worldwide cricket">
-    <p className="m">Global matches from CricketData, including men's and women's cricket. Live feed checks every 60 seconds.</p>
-    {loading&&!data&&<p className="m">Loading worldwide live matches…</p>}
-    {error&&!data&&<p className="m">Live feed unavailable: {error}</p>}
-    {data&&!data.configured&&<><p>Live data key is not configured in this deployment.</p><p><a href="https://cricketdata.org/signup.aspx" target="_blank" rel="noreferrer">Get a CricketData API key</a></p></>}
-    {data?.configured&&<>
+    <p className="m">Worldwide men's and women's cricket. Match categories use provider status and scheduled start time. Timetable is shown in India Standard Time (IST).</p>
+    {loading&&!schedule&&<p className="m">Loading global fixtures and live scores…</p>}
+    {error&&!schedule&&<p className="m">Match feed unavailable: {error}</p>}
+    {schedule?.configured&&<>
       <div className="actions" style={{marginBottom:12}}>
-        <button className={filter==='live'?'on':''} onClick={()=>{setFilter('live');setSelected(null)}}>🔴 LIVE NOW ({live.length})</button>
-        <button className={filter==='all'?'on':''} onClick={()=>{setFilter('all');setSelected(null)}}>All ({matches.length})</button>
+        <button className={filter==='live'?'on':''} onClick={()=>{setFilter('live');setSelected(null)}}>🔴 LIVE ({live.length})</button>
         <button className={filter==='upcoming'?'on':''} onClick={()=>{setFilter('upcoming');setSelected(null)}}>Upcoming ({upcoming.length})</button>
-        <button className={filter==='completed'?'on':''} onClick={()=>{setFilter('completed');setSelected(null);loadRecent()}}>Completed results</button>
+        <button className={filter==='completed'?'on':''} onClick={()=>{setFilter('completed');setSelected(null)}}>Completed ({completed.length})</button>
+        <button className={filter==='all'?'on':''} onClick={()=>{setFilter('all');setSelected(null)}}>All ({matches.length})</button>
       </div>
-      <p className="m">{data.cached?'Cached global feed':'Fresh global feed'}{data.stale?' · Last saved data':''}</p>
-      {data.warning&&<p className="m">{data.warning}</p>}
-      {filter==='live'&&!live.length&&<p className="m">No matches are currently marked LIVE by the provider. Switch to All or Upcoming to browse other matches. No fake live scores are shown.</p>}
-      {visible.map(m=><article className="card" key={m.id||m.name}>
-        <div className={m.matchStarted&&!m.matchEnded?'live':'m'}>● {m.matchEnded?'COMPLETED':m.matchStarted?'LIVE':'UPCOMING'} {m.fantasyEnabled?'· FULL SCORECARD':''}</div>
-        <h3>{m.name}</h3>
-        <p className="m">{[m.matchType?.toUpperCase(),m.venue,m.date].filter(Boolean).join(' · ')}</p>
-        {m.score?.length?m.score.map((s,i)=><p key={i}><b>{s.inning||('Innings '+(i+1))}</b><br/><span className="big" style={{fontSize:34}}>{s.runs}/{s.wickets}</span> <span className="m">({s.overs} overs)</span></p>):<p className="m">Score not available yet.</p>}
-        <p>{m.status}</p>
-        <button onClick={()=>openScorecard(m)}>{selected?.id===m.id?'Refresh scorecard':'View detailed scorecard'}</button>
-        {selected?.id===m.id&&<div className="card">
-          <h3>Scorecard · {m.name}</h3>
+      <p className="m">{schedule.cached?'Saved fixture calendar':'Fixture calendar'} · {schedule.loadedRows||matches.length} fixtures loaded {schedule.stale?'· Showing last saved schedule':''}</p>
+      {schedule.warning&&<p className="m">{schedule.warning}</p>}
+      {filter==='live'&&!live.length&&<p className="m">No matches are currently marked LIVE by the provider. Upcoming fixtures are shown in the Upcoming tab. No artificial live scores are displayed.</p>}
+      {filter==='upcoming'&&!upcoming.length&&<p className="m">No upcoming fixtures were returned in the provider's current coverage window. The fixture feed is checked automatically; CricketData generally lists upcoming matches 1–2 weeks ahead.</p>}
+      {filter==='completed'&&!completed.length&&<p className="m">No completed matches are present in the loaded fixture pages.</p>}
+      {visible.map(match=><article className="card" key={match.id}>
+        <div className={match.category==='live'?'live':'m'}>● {match.category==='live'?'LIVE NOW':match.category==='completed'?'COMPLETED':'UPCOMING'} {match.fantasyEnabled?'· FULL SCORECARD':''}</div>
+        <h3>{match.name}</h3>
+        <p className="m">{[match.matchType?.toUpperCase(),match.venue].filter(Boolean).join(' · ')}</p>
+        <p><b>{match.category==='upcoming'?'Scheduled start: ':'Match date: '}</b>{formatTime(match.dateTimeGMT||match.date)}</p>
+        {match.score?.length?match.score.map((s,i)=><p key={i}><b>{s.inning||('Innings '+(i+1))}</b><br/><span className="big" style={{fontSize:34}}>{s.runs}/{s.wickets}</span> <span className="m">({s.overs} overs)</span></p>):null}
+        <p>{match.status}</p>
+        <button onClick={()=>openScorecard(match)}>View detailed scorecard</button>
+        {selected?.id===match.id&&<div className="card">
+          <h3>Scorecard · {match.name}</h3>
           {scoreLoading&&<p className="m">Loading batting and bowling details…</p>}
-          {scoreError&&<p className="m">{scoreError} {m.fantasyEnabled?'':'The provider may not offer fantasy scorecard coverage for this match.'}</p>}
+          {scoreError&&<p className="m">{scoreError}</p>}
           {scorecard&&innings.map((inn,i)=><div key={i}>
             <h4>{inn.inning||inn.name||('Innings '+(i+1))} {inn.runs!=null?inn.runs+'/'+(inn.wickets??0)+' ('+(inn.overs??'')+' ov)':''}</h4>
             {Array.isArray(inn.batting)&&<><b>Batting</b><Table head={['Batter','R','B','4s','6s','SR']} rows={inn.batting.map(p=>[p.batsman?.name||p.batter?.name||p.name||p.batsman||p.batter||'-',p.r??p.runs??0,p.b??p.balls??0,p['4s']??p.fours??0,p['6s']??p.sixes??0,p.sr??p.strikeRate??'-'])}/></>}
@@ -177,10 +203,10 @@ function LiveMatches(){
           {scorecard&&!innings.length&&<p className="m">Detailed innings data was not supplied by the provider for this match.</p>}
         </div>}
       </article>)}
-      {filter==='completed'&&<><h3>Recent completed matches</h3>{recentError&&<p className="m">{recentError}</p>}{!recent&&!recentError&&<p className="m">Loading recent results…</p>}{(recent||[]).filter(m=>m.matchEnded).map(m=><article className="card" key={'recent-'+m.id}><div className="m">COMPLETED · {m.matchType?.toUpperCase()} · {m.date}</div><h3>{m.name}</h3>{m.score?.map((s,i)=><p key={i}><b>{s.inning||('Innings '+(i+1))}</b><br/><span style={{fontSize:30,fontWeight:700}}>{s.runs}/{s.wickets}</span> <span className="m">({s.overs} ov)</span></p>)}<p>{m.status}</p></article>)}</>}
-      {data.usage&&<p className="m">Provider API usage today: {data.usage.hitsToday??'—'} / {data.usage.hitsLimit??'—'} requests</p>}
+      <p className="m">{schedule.coverageNote}</p>
     </>}
-    <button onClick={()=>{setLoading(true);load()}}>Refresh worldwide matches</button>
+    {schedule&&!schedule.configured&&<p>Configure CRICKETDATA_API_KEY in Vercel to enable real fixtures.</p>}
+    <button onClick={()=>{setLoading(true);load()}}>Refresh worldwide timetable</button>
   </Card>;
 }
 function Players(){const d=useLoad(M+'/players',true);return <Card title="Player statistics"><Table head={['Player','Runs','Balls','4s','6s','Wkts','SR','Econ']} rows={(d?.players||[]).map(p=>[p.name,p.runs,p.balls,p.fours,p.sixes,p.wickets,p.strikeRate,p.economy])} empty="Player statistics will appear after deliveries are recorded."/></Card>}
