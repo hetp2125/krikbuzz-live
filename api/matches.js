@@ -2,6 +2,21 @@ import { getSql, sendError } from './_lib/db.js';
 
 const providerFlag = (value) => value === true || value === 1 || ['true', '1', 'yes'].includes(String(value ?? '').trim().toLowerCase());
 
+
+function normalizeFixture(match) {
+  const status = String(match.status || '').trim();
+  const lower = status.toLowerCase();
+  const start = Date.parse(match.dateTimeGMT || match.date || '');
+  const future = Number.isFinite(start) && start > Date.now();
+  const endedByText = /\b(won|draw|tied|no result|abandoned|cancelled|match ended|completed)\b/i.test(lower);
+  const liveByText = /\b(live|in progress|innings|stumps|day [1-5]|drinks|rain delay|delayed)\b/i.test(lower);
+  const startedFlag = providerFlag(match.matchStarted);
+  const endedFlag = providerFlag(match.matchEnded);
+  const ended = endedByText || (endedFlag && !future && !/not started|upcoming|scheduled|starts at/i.test(lower));
+  const started = !ended && !future && (liveByText || (startedFlag && !/toss|not started|upcoming|scheduled/i.test(lower)));
+  return { ...match, matchStarted: started, matchEnded: ended, category: ended ? 'completed' : started ? 'live' : 'upcoming' };
+}
+
 const TEAMS = [
   ['India', ['Rohit Sharma', 'Shubman Gill', 'Virat Kohli', 'Suryakumar Yadav', 'Rishabh Pant', 'Hardik Pandya', 'Ravindra Jadeja', 'Axar Patel', 'Kuldeep Yadav', 'Jasprit Bumrah', 'Mohammed Siraj']],
   ['Australia', ['Travis Head', 'Mitchell Marsh', 'Josh Inglis', 'Glenn Maxwell', 'Tim David', 'Marcus Stoinis', 'Matthew Short', 'Pat Cummins', 'Mitchell Starc', 'Adam Zampa', 'Josh Hazlewood']]
@@ -79,10 +94,10 @@ export default async function handler(req, res) {
   if (req.query.source === 'schedule') {
     try {
       const sql = getSql();
-      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v3' LIMIT 1`;
+      const rows = await sql`SELECT key, value, updated_at FROM public.app_meta WHERE key IN ('global_cricket_schedule_v3','global_cricket_schedule_v2') ORDER BY CASE WHEN key='global_cricket_schedule_v3' THEN 0 ELSE 1 END LIMIT 1`;
       const cachedAt = rows[0]?.updated_at ? new Date(rows[0].updated_at).getTime() : 0;
       if (rows[0]?.value && Date.now() - cachedAt < 12 * 60 * 60 * 1000) {
-        return res.status(200).json({ ...rows[0].value, cached: true, refreshedAt: cachedAt });
+        return res.status(200).json({ ...rows[0].value, matches: (rows[0].value.matches || []).map(normalizeFixture), cached: true, refreshedAt: cachedAt });
       }
       const apiKey = process.env.CRICKETDATA_API_KEY;
       if (!apiKey) return res.status(503).json({ error: 'CricketData API key is not configured.' });
@@ -153,8 +168,8 @@ export default async function handler(req, res) {
     } catch (error) {
       try {
         const sql = getSql();
-        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule_v3' LIMIT 1`;
-        if (rows[0]?.value) return res.status(200).json({ ...rows[0].value, cached: true, stale: true, warning: 'Schedule provider temporarily unavailable; showing the last saved fixture list.' });
+        const rows = await sql`SELECT key, value, updated_at FROM public.app_meta WHERE key IN ('global_cricket_schedule_v3','global_cricket_schedule_v2') ORDER BY CASE WHEN key='global_cricket_schedule_v3' THEN 0 ELSE 1 END LIMIT 1`;
+        if (rows[0]?.value) return res.status(200).json({ ...rows[0].value, matches: (rows[0].value.matches || []).map(normalizeFixture), cached: true, stale: true, warning: 'Provider unavailable or quota limited; showing the last saved fixtures with corrected status classification.' });
       } catch {}
       return res.status(502).json({ error: 'Unable to load worldwide cricket schedule. ' + error.message });
     }
@@ -278,9 +293,9 @@ export default async function handler(req, res) {
     } catch (error) {
       try {
         const sql = getSql();
-        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache_v2' LIMIT 1`;
+        const rows = await sql`SELECT key, value, updated_at FROM public.app_meta WHERE key IN ('live_cricket_cache_v2','live_cricket_cache') ORDER BY CASE WHEN key='live_cricket_cache_v2' THEN 0 ELSE 1 END LIMIT 1`;
         if (rows[0]?.value) return res.status(200).json({
-          ...rows[0].value, cached: true, stale: true,
+          ...rows[0].value, matches: (rows[0].value.matches || []).map(normalizeFixture), cached: true, stale: true,
           refreshedAt: rows[0].updated_at ? new Date(rows[0].updated_at).getTime() : null,
           warning: 'Live provider temporarily unavailable; showing the last saved scores.'
         });
