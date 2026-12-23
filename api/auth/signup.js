@@ -24,6 +24,7 @@ export default async function handler(req, res) {
       });
     }
 
+    const jwtSecret = getJwtSecret();
     const sql = getSql();
     const hash = await bcrypt.hash(password, 10);
     const rows = await sql`
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
     }
 
     const user = publicUser(rows[0]);
-    const token = jwt.sign({ id: user.id }, getJwtSecret(), { expiresIn: '7d' });
+    const token = jwt.sign({ id: user.id }, jwtSecret, { expiresIn: '7d' });
     return res.status(201).json({ token, user });
   } catch (error) {
     return sendError(res, error);
