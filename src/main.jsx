@@ -194,7 +194,7 @@ function LiveMatches(){
         <button className={filter==='all'?'on':''} onClick={()=>{setFilter('all');setSelected(null)}}>All ({matches.length})</button>
       </div>
       {schedule&&<p className="m">{schedule.cached?'Saved fixture calendar':'Fixture calendar'} · {schedule.loadedRows||matches.length} fixtures loaded {schedule.stale?'· Showing last saved schedule':''}</p>}
-      {schedule.warning&&<p className="m">{schedule.warning}</p>}
+      {schedule?.warning&&<p className="m">{schedule.warning}</p>}
       {filter==='live'&&!live.length&&<p className="m">No matches are currently marked LIVE by the provider. Check Upcoming for the next scheduled games. No artificial live scores are displayed.</p>}
       {filter==='mensT20'&&!mensT20.length&&<p className="m">No men's T20 fixtures were returned in the current provider feed.</p>}
       {filter==='womensT20'&&!womensT20.length&&<p className="m">No women's T20 fixtures were returned in the current provider feed.</p>}
