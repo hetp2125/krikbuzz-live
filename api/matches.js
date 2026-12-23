@@ -73,6 +73,8 @@ export default async function handler(req, res) {
 
   try {
     const sql = getSql();
+    const controlRows = await sql`SELECT value FROM public.app_meta WHERE key='demo_match_control' LIMIT 1`;
+    const matchStatus = controlRows[0]?.value?.status === 'paused' ? 'PAUSED' : 'LIVE';
     const latest = await sql`
       SELECT game, innings FROM public.balls
       ORDER BY seq DESC LIMIT 1
@@ -104,7 +106,7 @@ export default async function handler(req, res) {
       tournament: 'Krikbuzz Demo T20 (simulated)',
       number: game,
       venue: 'Narendra Modi Stadium',
-      status: 'LIVE',
+      status: matchStatus,
       teams: TEAMS.map((team) => team[0]),
       score,
       first,
