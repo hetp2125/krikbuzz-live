@@ -79,7 +79,7 @@ export default async function handler(req, res) {
       const sql = getSql();
       const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule' LIMIT 1`;
       const cachedAt = rows[0]?.updated_at ? new Date(rows[0].updated_at).getTime() : 0;
-      if (rows[0]?.value && Date.now() - cachedAt < 4 * 60 * 60 * 1000) {
+      if (rows[0]?.value && Date.now() - cachedAt < 12 * 60 * 60 * 1000) {
         return res.status(200).json({ ...rows[0].value, cached: true, refreshedAt: cachedAt });
       }
       const apiKey = process.env.CRICKETDATA_API_KEY;
@@ -87,7 +87,7 @@ export default async function handler(req, res) {
       const all = [];
       let totalRows = 0;
       const pageSize = 25;
-      const maxPages = 6;
+      const maxPages = 3;
       for (let page = 0; page < maxPages; page++) {
         const url = new URL('https://api.cricapi.com/v1/matches');
         url.searchParams.set('apikey', apiKey);
@@ -105,12 +105,17 @@ export default async function handler(req, res) {
         const status = String(match.status || 'Schedule status unavailable');
         const lower = status.toLowerCase();
         const start = match.dateTimeGMT ? Date.parse(match.dateTimeGMT) : match.date ? Date.parse(match.date + 'T00:00:00Z') : NaN;
-        const ended = /won|draw|tied|no result|abandoned|cancelled|match ended|completed/i.test(lower);
-        const started = !ended && (/live|innings|stumps|day [1-5]|break|lunch|tea|toss|in progress|delayed|rain|weather/i.test(lower));
-        const category = ended ? 'completed' : started ? 'live' : Number.isFinite(start) && start > now ? 'upcoming' : 'upcoming';
+        const ended = Boolean(match.matchEnded) || /won|draw|tied|no result|abandoned|cancelled|match ended|completed/i.test(lower);
+        const started = !ended && (Boolean(match.matchStarted) || /live|innings|stumps|day [1-5]|break|lunch|tea|toss|in progress|delayed|rain|weather/i.test(lower));
+        const category = ended ? 'completed' : started ? 'live' : 'upcoming';
+        const name = match.name || (Array.isArray(match.teams) ? match.teams.join(' vs ') : 'Cricket match');
+        const labels = [name, ...(Array.isArray(match.teams) ? match.teams : [])].join(' ').toLowerCase();
+        const gender = /women|women's|womens|ladies|female/.test(labels) ? 'women' : 'men';
+        const formatGroup = /t20|twenty20|t20i/i.test(String(match.matchType || '') + ' ' + name) ? 't20' : String(match.matchType || 'other').toLowerCase();
         return {
           id: String(match.id || ''),
-          name: match.name || (Array.isArray(match.teams) ? match.teams.join(' vs ') : 'Cricket match'),
+          name,
+          gender, formatGroup,
           matchType: match.matchType || '',
           status,
           venue: match.venue || '',
@@ -134,7 +139,7 @@ export default async function handler(req, res) {
       });
       const response = {
         source: 'cricketdata', configured: true, matches,
-        totalRows, loadedRows: matches.length, pagesLoaded: Math.ceil(matches.length / pageSize),
+        totalRows, loadedRows: matches.length, pagesLoaded: Math.min(maxPages, Math.ceil(all.length / pageSize)),
         coverageNote: 'Fixture availability depends on CricketData coverage; its documentation says upcoming fixtures are generally listed 1–2 weeks ahead.'
       };
       await sql`
@@ -215,7 +220,7 @@ export default async function handler(req, res) {
       const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
       const cached = cachedRows[0]?.value;
       const cachedAt = cachedRows[0]?.updated_at ? new Date(cachedRows[0].updated_at).getTime() : 0;
-      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 30 * 60 * 1000;
+      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 20 * 60 * 1000;
       if (cacheFresh) return res.status(200).json({ ...cached, cached: true, refreshedAt: cachedAt });
 
       const apiKey = process.env.CRICKETDATA_API_KEY;
@@ -253,6 +258,8 @@ export default async function handler(req, res) {
         })) : [],
         matchStarted: Boolean(match.matchStarted),
         matchEnded: Boolean(match.matchEnded),
+        gender: /women|women's|womens|ladies|female/i.test([match.name, ...(Array.isArray(match.teams) ? match.teams : [])].join(' ')) ? 'women' : 'men',
+        formatGroup: /t20|twenty20|t20i/i.test(String(match.matchType || '') + ' ' + String(match.name || '')) ? 't20' : String(match.matchType || 'other').toLowerCase(),
         fantasyEnabled: Boolean(match.fantasyEnabled)
       }));
 
