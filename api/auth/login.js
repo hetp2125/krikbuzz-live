@@ -18,36 +18,40 @@ export default async function handler(req, res) {
     }
 
     const sql = getSql();
-    const rows = await sql`
-      SELECT id, email, name, hash, role
-      FROM users
-      WHERE email = ${email}
-      LIMIT 1
-    `;
-    let userRow = rows[0];
-
-    if (!userRow || !(await bcrypt.compare(password, userRow.hash))) {
-      return res.status(401).json({ error: 'Wrong email or password' });
-    }
-
-    // Safely bootstrap the configured admin account on its first successful login.
-    // Both the email and password must match the private Vercel environment settings.
     const adminEmail = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
     const adminPassword = process.env.ADMIN_PASSWORD || '';
-    if (
-      adminEmail &&
-      adminPassword &&
+    const isConfiguredAdmin = Boolean(
+      adminEmail && adminPassword &&
       email === adminEmail &&
-      password === adminPassword &&
-      userRow.role !== 'admin'
-    ) {
-      const promoted = await sql`
-        UPDATE public.users
-        SET role = 'admin'
-        WHERE id = ${String(userRow.id)}
+      password === adminPassword
+    );
+
+    let userRow;
+    if (isConfiguredAdmin) {
+      // The Vercel environment credentials are the source of truth for the
+      // configured admin. Create the account if it does not exist yet, or
+      // synchronize its password and role when the owner changes the secrets.
+      const hash = await bcrypt.hash(password, 10);
+      const admins = await sql`
+        INSERT INTO public.users (email, name, hash, role)
+        VALUES (${email}, 'Admin', ${hash}, 'admin')
+        ON CONFLICT (email) DO UPDATE
+        SET hash = EXCLUDED.hash, role = 'admin'
         RETURNING id, email, name, hash, role
       `;
-      if (promoted.length) userRow = promoted[0];
+      userRow = admins[0];
+    } else {
+      const rows = await sql`
+        SELECT id, email, name, hash, role
+        FROM public.users
+        WHERE email = ${email}
+        LIMIT 1
+      `;
+      userRow = rows[0];
+
+      if (!userRow || !(await bcrypt.compare(password, userRow.hash))) {
+        return res.status(401).json({ error: 'Wrong email or password' });
+      }
     }
 
     const user = publicUser(userRow);
