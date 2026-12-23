@@ -71,6 +71,76 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  if (req.query.source === 'live') {
+    try {
+      const sql = getSql();
+      const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
+      const cached = cachedRows[0]?.value;
+      const cachedAt = cachedRows[0]?.updated_at ? new Date(cachedRows[0].updated_at).getTime() : 0;
+      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 20 * 60 * 1000;
+      if (cacheFresh) return res.status(200).json({ ...cached, cached: true, refreshedAt: cachedAt });
+
+      const apiKey = process.env.CRICKETDATA_API_KEY;
+      if (!apiKey) {
+        return res.status(200).json({
+          source: 'cricketdata', configured: false, cached: false, matches: [],
+          message: 'Add CRICKETDATA_API_KEY in Vercel Preview environment variables to enable real live scores.'
+        });
+      }
+
+      const url = new URL('https://api.cricapi.com/v1/currentMatches');
+      url.searchParams.set('apikey', apiKey);
+      url.searchParams.set('offset', '0');
+      const upstream = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+      if (!upstream.ok) throw new Error('Cricket data provider returned HTTP ' + upstream.status);
+      const payload = await upstream.json();
+      if (payload.status !== 'success' || !Array.isArray(payload.data)) {
+        throw new Error(payload.reason || payload.message || 'Cricket data provider returned an invalid response');
+      }
+
+      const matches = payload.data.map((match) => ({
+        id: String(match.id || ''),
+        name: match.name || (Array.isArray(match.teams) ? match.teams.join(' vs ') : 'Cricket match'),
+        matchType: match.matchType || '',
+        status: match.status || (match.matchEnded ? 'Match ended' : match.matchStarted ? 'Live' : 'Upcoming'),
+        venue: match.venue || '',
+        date: match.date || '',
+        dateTimeGMT: match.dateTimeGMT || '',
+        teams: Array.isArray(match.teams) ? match.teams : [],
+        score: Array.isArray(match.score) ? match.score.map((item) => ({
+          inning: item.inning || '',
+          runs: Number(item.r ?? 0),
+          wickets: Number(item.w ?? 0),
+          overs: item.o ?? 0
+        })) : [],
+        matchStarted: Boolean(match.matchStarted),
+        matchEnded: Boolean(match.matchEnded)
+      }));
+
+      const response = {
+        source: 'cricketdata', configured: true, matches,
+        usage: payload.info ? { hitsToday: payload.info.hitsToday, hitsLimit: payload.info.hitsLimit } : null
+      };
+      await sql`
+        INSERT INTO public.app_meta (key, value, updated_at)
+        VALUES ('live_cricket_cache', ${JSON.stringify(response)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+      `;
+      return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
+    } catch (error) {
+      try {
+        const sql = getSql();
+        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
+        if (rows[0]?.value) return res.status(200).json({
+          ...rows[0].value, cached: true, stale: true,
+          refreshedAt: rows[0].updated_at ? new Date(rows[0].updated_at).getTime() : null,
+          warning: 'Live provider temporarily unavailable; showing the last saved scores.'
+        });
+      } catch {}
+      return res.status(502).json({ error: 'Unable to load live cricket data. ' + error.message, source: 'cricketdata' });
+    }
+  }
+
   try {
     const sql = getSql();
     const controlRows = await sql`SELECT value FROM public.app_meta WHERE key='demo_match_control' LIMIT 1`;
