@@ -73,6 +73,86 @@ export default async function handler(req, res) {
 
 
 
+
+  if (req.query.source === 'schedule') {
+    try {
+      const sql = getSql();
+      const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule' LIMIT 1`;
+      const cachedAt = rows[0]?.updated_at ? new Date(rows[0].updated_at).getTime() : 0;
+      if (rows[0]?.value && Date.now() - cachedAt < 4 * 60 * 60 * 1000) {
+        return res.status(200).json({ ...rows[0].value, cached: true, refreshedAt: cachedAt });
+      }
+      const apiKey = process.env.CRICKETDATA_API_KEY;
+      if (!apiKey) return res.status(503).json({ error: 'CricketData API key is not configured.' });
+      const all = [];
+      let totalRows = 0;
+      const pageSize = 25;
+      const maxPages = 6;
+      for (let page = 0; page < maxPages; page++) {
+        const url = new URL('https://api.cricapi.com/v1/matches');
+        url.searchParams.set('apikey', apiKey);
+        url.searchParams.set('offset', String(page * pageSize));
+        const upstream = await fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+        if (!upstream.ok) throw new Error('Schedule provider returned HTTP ' + upstream.status);
+        const payload = await upstream.json();
+        if (payload.status !== 'success' || !Array.isArray(payload.data)) throw new Error(payload.reason || payload.message || 'Schedule provider returned invalid data');
+        all.push(...payload.data);
+        totalRows = Number(payload.info?.totalRows || all.length);
+        if (payload.data.length < pageSize || all.length >= totalRows) break;
+      }
+      const now = Date.now();
+      const matches = all.map((match) => {
+        const status = String(match.status || 'Schedule status unavailable');
+        const lower = status.toLowerCase();
+        const start = match.dateTimeGMT ? Date.parse(match.dateTimeGMT) : match.date ? Date.parse(match.date + 'T00:00:00Z') : NaN;
+        const ended = /won|draw|tied|no result|abandoned|cancelled|match ended|completed/i.test(lower);
+        const started = !ended && (/live|innings|stumps|day [1-5]|break|lunch|tea|toss|in progress|delayed|rain|weather/i.test(lower));
+        const category = ended ? 'completed' : started ? 'live' : Number.isFinite(start) && start > now ? 'upcoming' : 'upcoming';
+        return {
+          id: String(match.id || ''),
+          name: match.name || (Array.isArray(match.teams) ? match.teams.join(' vs ') : 'Cricket match'),
+          matchType: match.matchType || '',
+          status,
+          venue: match.venue || '',
+          date: match.date || '',
+          dateTimeGMT: match.dateTimeGMT || '',
+          teams: Array.isArray(match.teams) ? match.teams : [],
+          score: Array.isArray(match.score) ? match.score.map((item) => ({ inning: item.inning || '', runs: Number(item.r ?? 0), wickets: Number(item.w ?? 0), overs: item.o ?? 0 })) : [],
+          matchStarted: started,
+          matchEnded: ended,
+          category,
+          fantasyEnabled: Boolean(match.fantasyEnabled)
+        };
+      }).filter(match => match.id);
+      matches.sort((a,b) => {
+        const ta = Date.parse(a.dateTimeGMT || a.date || '') || 0;
+        const tb = Date.parse(b.dateTimeGMT || b.date || '') || 0;
+        if (a.category === 'live' && b.category !== 'live') return -1;
+        if (b.category === 'live' && a.category !== 'live') return 1;
+        if (a.category === 'upcoming' && b.category === 'upcoming') return ta - tb;
+        return tb - ta;
+      });
+      const response = {
+        source: 'cricketdata', configured: true, matches,
+        totalRows, loadedRows: matches.length, pagesLoaded: Math.ceil(matches.length / pageSize),
+        coverageNote: 'Fixture availability depends on CricketData coverage; its documentation says upcoming fixtures are generally listed 1–2 weeks ahead.'
+      };
+      await sql`
+        INSERT INTO public.app_meta (key, value, updated_at)
+        VALUES ('global_cricket_schedule', ${JSON.stringify(response)}::jsonb, NOW())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+      `;
+      return res.status(200).json({ ...response, cached: false, refreshedAt: Date.now() });
+    } catch (error) {
+      try {
+        const sql = getSql();
+        const rows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='global_cricket_schedule' LIMIT 1`;
+        if (rows[0]?.value) return res.status(200).json({ ...rows[0].value, cached: true, stale: true, warning: 'Schedule provider temporarily unavailable; showing the last saved fixture list.' });
+      } catch {}
+      return res.status(502).json({ error: 'Unable to load worldwide cricket schedule. ' + error.message });
+    }
+  }
+
   if (req.query.source === 'recent') {
     try {
       const sql = getSql();
@@ -135,7 +215,7 @@ export default async function handler(req, res) {
       const cachedRows = await sql`SELECT value, updated_at FROM public.app_meta WHERE key='live_cricket_cache' LIMIT 1`;
       const cached = cachedRows[0]?.value;
       const cachedAt = cachedRows[0]?.updated_at ? new Date(cachedRows[0].updated_at).getTime() : 0;
-      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 15 * 60 * 1000;
+      const cacheFresh = cached && Number.isFinite(cachedAt) && Date.now() - cachedAt < 30 * 60 * 1000;
       if (cacheFresh) return res.status(200).json({ ...cached, cached: true, refreshedAt: cachedAt });
 
       const apiKey = process.env.CRICKETDATA_API_KEY;
