@@ -23,12 +23,23 @@ export default async function handler(req, res) {
 
   try {
     const sql = neon(connectionString);
-    const rows = await sql`SELECT current_database() AS database_name, NOW() AS database_time`;
-    return res.status(200).json({
-      ok: true,
+    const rows = await sql`SELECT table_name
+      FROM information_schema.tables
+      WHERE table_schema = 'public'
+        AND table_name IN ('users', 'balls', 'preds', 'chat', 'calls', 'rooms', 'rchat', 'app_meta')
+      ORDER BY table_name`;
+
+    const tables = rows.map((row) => row.table_name);
+    const requiredTables = ['users', 'balls', 'preds', 'chat', 'calls', 'rooms', 'rchat', 'app_meta'];
+    const missingTables = requiredTables.filter((table) => !tables.includes(table));
+
+    return res.status(missingTables.length === 0 ? 200 : 503).json({
+      ok: missingTables.length === 0,
       service: 'neon-postgres',
-      database: rows[0]?.database_name ?? 'connected',
-      checkedAt: rows[0]?.database_time ?? new Date().toISOString()
+      database: 'connected',
+      tables,
+      missingTables,
+      checkedAt: new Date().toISOString()
     });
   } catch (error) {
     console.error('Neon database check failed:', error?.message || 'Unknown error');
